@@ -1,0 +1,677 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_oci//oci:defs.bzl", "oci_load", "oci_push")
+load("@rules_proto_grpc_cpp//:defs.bzl", "cpp_grpc_library", "cpp_proto_library")
+load("@rules_proto_grpc_python//:defs.bzl", "python_grpclib_library", "python_proto_library")
+
+load("//bazel/pkg:rules.bzl", "lumesof_oci_image", "lumesof_oci_image_publish")
+
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "requirements.txt",
+])
+
+proto_library(
+    name = "operator_proto",
+    srcs = ["operator.proto"],
+    deps = [
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+    ],
+)
+
+proto_library(
+    name = "even_odd_operator_proto",
+    srcs = ["tests/even_odd_operator.proto"],
+)
+
+proto_library(
+    name = "even_odd_status_collector_proto",
+    srcs = ["tests/even_odd_status_collector.proto"],
+)
+
+cpp_proto_library(
+    name = "even_odd_operator_proto_cc",
+    protos = [":even_odd_operator_proto"],
+    visibility = ["//visibility:public"],
+)
+
+cpp_proto_library(
+    name = "operator_proto_cc",
+    protos = [
+        ":operator_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "//lumecode/base/proto/utils:time_spec_proto",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+)
+
+cpp_grpc_library(
+    name = "operator_cc_grpc",
+    protos = [
+        ":operator_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "//lumecode/base/proto/utils:time_spec_proto",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+)
+
+python_proto_library(
+    name = "operator_py_pb2",
+    protos = [
+        ":operator_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+    legacy_create_init = False,
+)
+
+python_proto_library(
+    name = "even_odd_operator_py_pb2",
+    protos = [":even_odd_operator_proto"],
+    legacy_create_init = False,
+)
+
+python_proto_library(
+    name = "even_odd_status_collector_py_pb2",
+    protos = [":even_odd_status_collector_proto"],
+    legacy_create_init = False,
+)
+
+python_grpclib_library(
+    name = "operator_py_grpc",
+    protos = [
+        ":operator_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+    legacy_create_init = False,
+)
+
+python_grpclib_library(
+    name = "even_odd_status_collector_py_grpc",
+    protos = [":even_odd_status_collector_proto"],
+    legacy_create_init = False,
+)
+
+lumesof_py_library(
+    name = "operator_descriptor",
+    srcs = ["operator_descriptor.py"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "operator_image_descriptor",
+    srcs = ["operator_image_descriptor.py"],
+)
+
+lumesof_py_library(
+    name = "init_args",
+    srcs = ["init_args.py"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "init_args_test",
+    srcs = ["tests/init_args_test.py"],
+    main = "tests/init_args_test.py",
+    lumesof_deps = [":init_args"],
+)
+
+lumesof_py_test(
+    name = "operator_proto_test",
+    srcs = ["tests/operator_proto_test.py"],
+    main = "tests/operator_proto_test.py",
+    std_deps = [":operator_py_pb2"],
+)
+
+lumesof_py_library(
+    name = "operator_proxy",
+    srcs = ["operator_proxy.py"],
+    std_deps = [
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "operator",
+    srcs = [
+        "kv_store.py",
+        "operator.py",
+        "promise.py",
+        "sidecar_codes.py",
+    ],
+    lumesof_deps = [
+        ":operator_relay",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+    ],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "operator_relay",
+    srcs = [
+        "lease_keeper.py",
+        "operator_relay.py",
+    ],
+    lumesof_deps = [
+        ":operator_proxy",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "ping_pong_operator",
+    srcs = ["tests/ping_pong_operator.py"],
+    main = "tests/ping_pong_operator.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_oci_image(
+    name = "ping_pong_operator_image",
+    binary = ":ping_pong_operator",
+)
+
+lumesof_oci_image_publish(
+    name = "ping_pong_operator_publish",
+    image = ":ping_pong_operator_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-operator-ping_pong_operator_image",
+)
+
+lumesof_py_binary(
+    name = "even_odd_sync_sorter_operator",
+    srcs = ["tests/even_odd_sync_sorter_operator.py"],
+    main = "tests/even_odd_sync_sorter_operator.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":even_odd_operator_py_pb2",
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "even_odd_sync_sorter_operator_lib",
+    srcs = ["tests/even_odd_sync_sorter_operator.py"],
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":even_odd_operator_py_pb2",
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_oci_image(
+    name = "even_odd_sync_sorter_operator_image",
+    binary = ":even_odd_sync_sorter_operator",
+)
+
+genrule(
+    name = "even_odd_sync_sorter_operator_test_repo_tags",
+    outs = ["even_odd_sync_sorter_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-even-odd-sync-sorter:latest\\n' > $@",
+)
+
+oci_load(
+    name = "even_odd_sync_sorter_operator_test_load",
+    image = ":even_odd_sync_sorter_operator_image",
+    repo_tags = ":even_odd_sync_sorter_operator_test_repo_tags",
+)
+
+# `bazel run` loads the Even/Odd sorter image into the local Docker daemon as
+# localhost/lumeflow-even-odd-sync-sorter:latest.
+alias(
+    name = "even_odd_sync_sorter_operator_load",
+    actual = ":even_odd_sync_sorter_operator_test_load",
+)
+
+lumesof_oci_image_publish(
+    name = "even_odd_sync_sorter_operator_publish",
+    image = ":even_odd_sync_sorter_operator_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image",
+)
+
+# A plain push for the LORe job end-to-end runner's `--operator-registry` mode
+# (lumecode/test_apps/lore_job_e2e/LORE_JOB_E2E_RUN.md): the repository and tag are given at run
+# time (`--repository`, `--tag`), the placeholder is never pushed to.
+oci_push(
+    name = "even_odd_sync_sorter_operator_image_push",
+    testonly = True,
+    image = ":even_odd_sync_sorter_operator_image",
+    repository = "example.invalid/placeholder/sorter",
+    tags = ["manual"],
+    visibility = ["//lumecode/test_apps/lore_job_e2e:__pkg__"],
+)
+
+lumesof_py_binary(
+    name = "even_odd_sync_verifier_operator",
+    srcs = ["tests/even_odd_sync_verifier_operator.py"],
+    main = "tests/even_odd_sync_verifier_operator.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":even_odd_operator_py_pb2",
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "even_odd_sync_verifier_operator_lib",
+    srcs = ["tests/even_odd_sync_verifier_operator.py"],
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":even_odd_operator_py_pb2",
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_oci_image(
+    name = "even_odd_sync_verifier_operator_image",
+    binary = ":even_odd_sync_verifier_operator",
+)
+
+genrule(
+    name = "even_odd_sync_verifier_operator_test_repo_tags",
+    outs = ["even_odd_sync_verifier_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-even-odd-sync-verifier:latest\\n' > $@",
+)
+
+oci_load(
+    name = "even_odd_sync_verifier_operator_test_load",
+    image = ":even_odd_sync_verifier_operator_image",
+    repo_tags = ":even_odd_sync_verifier_operator_test_repo_tags",
+)
+
+# `bazel run` loads the Even/Odd verifier image into the local Docker daemon as
+# localhost/lumeflow-even-odd-sync-verifier:latest.
+alias(
+    name = "even_odd_sync_verifier_operator_load",
+    actual = ":even_odd_sync_verifier_operator_test_load",
+)
+
+lumesof_oci_image_publish(
+    name = "even_odd_sync_verifier_operator_publish",
+    image = ":even_odd_sync_verifier_operator_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-operator-even_odd_sync_verifier_operator_image",
+)
+
+# A plain push for the LORe job end-to-end runner's `--operator-registry` mode
+# (lumecode/test_apps/lore_job_e2e/LORE_JOB_E2E_RUN.md): the repository and tag are given at run
+# time (`--repository`, `--tag`), the placeholder is never pushed to.
+oci_push(
+    name = "even_odd_sync_verifier_operator_image_push",
+    testonly = True,
+    image = ":even_odd_sync_verifier_operator_image",
+    repository = "example.invalid/placeholder/verifier",
+    tags = ["manual"],
+    visibility = ["//lumecode/test_apps/lore_job_e2e:__pkg__"],
+)
+
+lumesof_py_binary(
+    name = "even_odd_async_sorter_operator",
+    srcs = ["tests/even_odd_async_sorter_operator.py"],
+    main = "tests/even_odd_async_sorter_operator.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":even_odd_operator_py_pb2",
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_oci_image(
+    name = "even_odd_async_sorter_operator_image",
+    binary = ":even_odd_async_sorter_operator",
+)
+
+lumesof_oci_image_publish(
+    name = "even_odd_async_sorter_operator_publish",
+    image = ":even_odd_async_sorter_operator_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-operator-even_odd_async_sorter_operator_image",
+)
+
+genrule(
+    name = "even_odd_async_sorter_operator_test_repo_tags",
+    outs = ["even_odd_async_sorter_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-even-odd-async-sorter:latest\\n' > $@",
+)
+
+oci_load(
+    name = "even_odd_async_sorter_operator_test_load",
+    image = ":even_odd_async_sorter_operator_image",
+    repo_tags = ":even_odd_async_sorter_operator_test_repo_tags",
+)
+
+lumesof_py_binary(
+    name = "even_odd_async_evaluator_operator",
+    srcs = ["tests/even_odd_async_evaluator_operator.py"],
+    main = "tests/even_odd_async_evaluator_operator.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":even_odd_operator_py_pb2",
+        ":even_odd_status_collector_py_grpc",
+        ":even_odd_status_collector_py_pb2",
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_oci_image(
+    name = "even_odd_async_evaluator_operator_image",
+    binary = ":even_odd_async_evaluator_operator",
+)
+
+lumesof_oci_image_publish(
+    name = "even_odd_async_evaluator_operator_publish",
+    image = ":even_odd_async_evaluator_operator_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-operator-even_odd_async_evaluator_operator_image",
+)
+
+genrule(
+    name = "even_odd_async_evaluator_operator_test_repo_tags",
+    outs = ["even_odd_async_evaluator_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-even-odd-async-evaluator:latest\\n' > $@",
+)
+
+oci_load(
+    name = "even_odd_async_evaluator_operator_test_load",
+    image = ":even_odd_async_evaluator_operator_image",
+    repo_tags = ":even_odd_async_evaluator_operator_test_repo_tags",
+)
+
+lumesof_py_binary(
+    name = "operator_bin",
+    srcs = ["operator.py"],
+    main = "operator.py",
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_req_lock(
+    name = "operator_descriptor_test_requirements",
+    lockfile = "tests/operator_descriptor_test_requirements.lock",
+    lock_known_stale = {
+        "protobuf": "Lock pins protobuf==7.34.1, predating the protobuf<7 bound added with the protobuf-skew guard in #6425; the lock-refresh backlog regenerates it.",
+    },
+    requirements = [
+        ":operator_descriptor",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+    ],
+)
+
+lumesof_pip_install(
+    name = "operator_descriptor_test_site_packages",
+    lockfile = "tests/operator_descriptor_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "operator_descriptor_test",
+    srcs = ["tests/operator_descriptor_test.py"],
+    main = "tests/operator_descriptor_test.py",
+    lumesof_deps = [":operator_descriptor"],
+    std_deps = [],
+    pip_install = ":operator_descriptor_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "even_odd_operator_test",
+    srcs = [
+        "tests/even_odd_operator_test.py",
+        "tests/even_odd_sync_sorter_operator.py",
+        "tests/even_odd_sync_verifier_operator.py",
+    ],
+    main = "tests/even_odd_operator_test.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":even_odd_operator_py_pb2",
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "operator_test",
+    srcs = ["tests/operator_test.py"],
+    main = "tests/operator_test.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# A lease clock tests move by hand, for the SDK's delivery lease keeper.
+lumesof_py_library(
+    name = "fake_lease_clock",
+    testonly = True,
+    srcs = ["tests/fake_lease_clock.py"],
+)
+
+lumesof_py_test(
+    name = "operator_call_test",
+    srcs = ["tests/operator_call_test.py"],
+    main = "tests/operator_call_test.py",
+    lumesof_deps = [
+        ":fake_lease_clock",
+        ":operator",
+    ],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "operator_kv_test",
+    srcs = ["tests/operator_kv_test.py"],
+    main = "tests/operator_kv_test.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "operator_relay_test",
+    srcs = ["tests/operator_relay_test.py"],
+    main = "tests/operator_relay_test.py",
+    lumesof_deps = [
+        ":fake_lease_clock",
+        ":operator_relay",
+    ],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "scatter_gather_conformance_test",
+    srcs = ["tests/scatter_gather_conformance_test.py"],
+    main = "tests/scatter_gather_conformance_test.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "composite_operator_test",
+    srcs = ["tests/composite_operator_test.py"],
+    main = "tests/composite_operator_test.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "operator_logging_test",
+    srcs = ["tests/operator_logging_test.py"],
+    main = "tests/operator_logging_test.py",
+    lumesof_deps = [
+        ":operator",
+        "//lumecode/base/python/logging:pylib",
+    ],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "promise_test_operator",
+    srcs = ["tests/promise_test_operator.py"],
+    main = "tests/promise_test_operator.py",
+    lumesof_deps = [":operator"],
+    std_deps = [
+        ":operator_py_grpc",
+        ":operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_oci_image(
+    name = "promise_test_operator_image",
+    binary = ":promise_test_operator",
+)
+
+genrule(
+    name = "promise_test_operator_test_repo_tags",
+    outs = ["promise_test_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-promise-test-operator:latest\\n' > $@",
+)
+
+oci_load(
+    name = "promise_test_operator_test_load",
+    image = ":promise_test_operator_image",
+    repo_tags = ":promise_test_operator_test_repo_tags",
+)
+
+lumesof_py_test(
+    name = "promise_api_integration_test",
+    # Eternal, not long: each image load and push gets 600 s, and together
+    # they can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+    srcs = ["tests/promise_api_integration_test.py"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+        ":promise_test_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        # The standalone driver runs the sidecar as a native subprocess.
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_lib",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    main = "tests/promise_api_integration_test.py",
+    pip_install = "//lumecode/actgraph/runtime/v1/flow_server:flow_server_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    # `docker`: operators run as containers on the host daemon, beside a
+    # `registry:2` container. `local`: none of that is reachable from a remote
+    # action. `exclusive` and `memory_heavy`: a full ActGraph run per test,
+    # which fails under resource pressure (CI_COORDINATOR_DESIGN.md section 4).
+    tags = [
+        "docker",
+        "exclusive",
+        "memory_heavy",
+    ],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

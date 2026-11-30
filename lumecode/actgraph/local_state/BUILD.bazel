@@ -1,0 +1,26 @@
+# lumectl's local state: one SQLite database in the config directory.
+# Standard library only, so lumectl, the cluster deploy path and Flow Server's
+# capability token source can depend on it without a cycle or a pip install.
+
+load("//bazel/python:rules.bzl", "lumesof_py_library", "lumesof_py_test")
+
+lumesof_py_library(
+    name = "local_state",
+    srcs = ["local_state.py"],
+    visibility = [
+        # The smoke launchers' tests and the Auth API Server's lumectl tests
+        # seed the store the way a deploy or a sign-in does.
+        "//lumecode/test_apps:__subpackages__",
+        "//lumecode/iam:__subpackages__",
+        "//lumecode/actgraph:__subpackages__",
+        # The wheel's even/odd example reads a `fake` cluster's fixed token.
+        "//lumesof:__pkg__",
+    ],
+)
+
+lumesof_py_test(
+    name = "local_state_test",
+    srcs = ["tests/local_state_test.py"],
+    lumesof_deps = [":local_state"],
+    main = "tests/local_state_test.py",
+)

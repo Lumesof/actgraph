@@ -1,0 +1,74 @@
+# The `test` cluster shape (CLUSTER_SHAPES_DESIGN.md section 5): trying things
+# out, not production. The default shape when none is named. Values are tunable
+# data; see the design's section 14 before moving them. Schema v1
+# (CLUSTER_SHAPE_SCHEMA_DESIGN.md section 4): every string value is quoted, and
+# every image is its standard provider symbol.
+apiVersion: "shapes.lumesof.dev/v1"
+kind: "ClusterShape"
+metadata:
+  name: "test"
+  description: "trying things out, not production"
+spec:
+  controlPool:
+    machineType: "e2-standard-4"
+    zones: 1
+    nodesPerZone: 1
+  opnet:
+    quorum: "1/1"
+    # reconnectAttemptDeadline: twice the production shapes' 500 ms, for a
+    # single replica on a small machine (CLUSTER_SHAPES_DESIGN.md section 14).
+    # deliveryLease: provisional (same section).
+    timing:
+      reconnectAttemptDeadline: "1s"
+      deliveryLease: "15s"
+  flowDb:
+    profile: "single"
+    storage:
+      size: "10Gi"
+  operators:
+    autoProvisioning:
+      maxCpu: "16"
+      maxMemory: "64Gi"
+    defaultResources:
+      requests: {cpu: "250m", memory: "512Mi"}
+      limits: {cpu: "1", memory: "1Gi"}
+  components:
+    opnetSubstrate:
+      requests: {cpu: "500m", memory: "4Gi"}
+      limits: {cpu: "2", memory: "6Gi"}
+    flowDb:
+      requests: {cpu: "250m", memory: "1Gi"}
+      limits: {cpu: "1", memory: "2Gi"}
+    flowServer:
+      requests: {cpu: "200m", memory: "512Mi"}
+      limits: {cpu: "1", memory: "1Gi"}
+    opnetManager:
+      requests: {cpu: "100m", memory: "256Mi"}
+      limits: {cpu: "500m", memory: "512Mi"}
+    clusterApiGateway:
+      requests: {cpu: "100m", memory: "512Mi"}
+      limits: {cpu: "500m", memory: "1Gi"}
+    executorControl:
+      requests: {cpu: "100m", memory: "256Mi"}
+      limits: {cpu: "500m", memory: "512Mi"}
+    configQuery:
+      requests: {cpu: "100m", memory: "128Mi"}
+      limits: {cpu: "500m", memory: "256Mi"}
+    securityController:
+      requests: {cpu: "100m", memory: "128Mi"}
+      limits: {cpu: "500m", memory: "256Mi"}
+  images:
+    flowServer: "$$LUMESOF_FLOW_SERVER"
+    executorControl: "$$LUMESOF_EXECUTOR_CONTROL"
+    opnetManager: "$$LUMESOF_OPNET_MANAGER"
+    opnetSubstrate: "$$LUMESOF_OPNET_SUBSTRATE"
+    braftOpnetSidecar: "$$LUMESOF_BRAFT_OPNET_SIDECAR"
+    configQuery: "$$LUMESOF_CONFIG_QUERY"
+    flowDb: "$$LUMESOF_FLOW_DB"
+    flowDbHa: "$$LUMESOF_FLOW_DB_HA"
+    flowDbMigration: "$$LUMESOF_FLOW_DB_MIGRATION"
+    securityDbMigration: "$$LUMESOF_SECURITY_DB_MIGRATION"
+    securityController: "$$LUMESOF_SECURITY_CONTROLLER"
+    clusterApiGateway: "$$LUMESOF_CLUSTER_API_GATEWAY"
+    fakeIdentityAuthority: "$$LUMESOF_FAKE_IDENTITY_AUTHORITY"
+    cloudNativePgOperator: "$$LUMESOF_CLOUDNATIVE_PG_OPERATOR"

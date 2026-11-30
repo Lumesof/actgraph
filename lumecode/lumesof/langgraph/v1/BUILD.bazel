@@ -1,0 +1,616 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_oci//oci:defs.bzl", "oci_load")
+load("@rules_proto_grpc_python//:defs.bzl", "python_proto_library")
+load("//bazel/pkg:rules.bzl", "lumesof_oci_image")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+# Externalizable package: no dependency on //lumecode/actgraph/... or
+# //lumecode/base/... (see externalization/EXTERNALIZABLE_TARGETS.md), with one
+# temporary exception: `langgraph_opnet_harness_lib` depends on the internal
+# CI-slot label helper (see that target and tests/import_boundary_test.py).
+
+lumesof_py_library(
+    name = "version_check",
+    srcs = ["version_check.py"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "serializer",
+    srcs = ["serializer.py"],
+    lumesof_deps = [":version_check"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+proto_library(
+    name = "langgraph_envelope_proto",
+    srcs = ["langgraph_envelope.proto"],
+)
+
+python_proto_library(
+    name = "langgraph_envelope_py_pb2",
+    protos = [":langgraph_envelope_proto"],
+    legacy_create_init = False,
+    visibility = ["//visibility:public"],
+)
+
+
+lumesof_py_library(
+    name = "graph_validation",
+    srcs = ["graph_validation.py"],
+    lumesof_deps = [
+        ":langgraph_operator",
+        "//lumesof:actgraph_lib",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "checkpoint_objects",
+    srcs = ["checkpoint_objects.py"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "thread_kv",
+    srcs = ["thread_kv.py"],
+    lumesof_deps = ["//lumesof:actgraph_lib"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "thread_run",
+    srcs = ["thread_run.py"],
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":serializer",
+        ":thread_kv",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "checkpoint_saver",
+    srcs = ["checkpoint_saver.py"],
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":serializer",
+        ":thread_kv",
+        ":thread_run",
+        ":version_check",
+        "//lumesof:actgraph_lib",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "executor_protocol",
+    srcs = ["executor_protocol.py"],
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":serializer",
+        ":version_check",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "task_executor",
+    srcs = ["task_executor.py"],
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":executor_protocol",
+        ":serializer",
+        ":thread_kv",
+        ":version_check",
+        "//lumesof:actgraph_lib",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "task_dispatch",
+    srcs = ["task_dispatch.py"],
+    lumesof_deps = [
+        ":executor_protocol",
+        ":serializer",
+        ":task_executor",
+        ":thread_kv",
+        ":version_check",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "stream_records",
+    srcs = ["stream_records.py"],
+    lumesof_deps = [":version_check"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "driver_loop",
+    srcs = ["driver_loop.py"],
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":checkpoint_saver",
+        ":executor_protocol",
+        ":serializer",
+        ":stream_records",
+        ":task_dispatch",
+        ":task_executor",
+        ":thread_run",
+        ":version_check",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "promise_dispatch",
+    srcs = ["promise_dispatch.py"],
+    lumesof_deps = [
+        ":executor_protocol",
+        ":serializer",
+        ":task_dispatch",
+        ":task_executor",
+        ":thread_kv",
+        ":version_check",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "actgraph_compile",
+    srcs = ["actgraph_compile.py"],
+    lumesof_deps = [":version_check"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "langgraph_operator",
+    srcs = ["langgraph_operator.py"],
+    lumesof_deps = [
+        ":actgraph_compile",
+        ":checkpoint_objects",
+        ":checkpoint_saver",
+        ":driver_loop",
+        ":promise_dispatch",
+        ":serializer",
+        ":stream_records",
+        ":task_dispatch",
+        ":task_executor",
+        ":thread_kv",
+        ":thread_run",
+        ":version_check",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "requirements",
+    lockfile = "requirements.lock",
+    # The SDK's PyPI closure, for the operator and its tests.
+    requirements = [
+        "requirements.txt",
+        "//lumesof:actgraph_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = ":requirements.lock",
+    tags = ["manual"],
+)
+
+# Test only: the package's closure plus LangGraph's checkpointer conformance suite.
+lumesof_req_lock(
+    name = "checkpoint_conformance_requirements",
+    lockfile = "checkpoint_conformance_requirements.lock",
+    requirements = [
+        "checkpoint_conformance_requirements.txt",
+        "requirements.txt",
+        "//lumesof:actgraph_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "checkpoint_conformance_site_packages",
+    lockfile = ":checkpoint_conformance_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "version_check_test",
+    srcs = ["tests/version_check_test.py"],
+    main = "tests/version_check_test.py",
+    lumesof_deps = [":version_check"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "serializer_test",
+    srcs = ["tests/serializer_test.py"],
+    main = "tests/serializer_test.py",
+    lumesof_deps = [":serializer"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "import_boundary_test",
+    srcs = ["tests/import_boundary_test.py"],
+    main = "tests/import_boundary_test.py",
+    data = glob(["*.py", "tests/*.py"]),
+)
+
+lumesof_py_test(
+    name = "langgraph_envelope_test",
+    srcs = ["tests/langgraph_envelope_test.py"],
+    main = "tests/langgraph_envelope_test.py",
+    lumesof_deps = [":serializer"],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "thread_run_test",
+    srcs = ["tests/thread_run_test.py"],
+    main = "tests/thread_run_test.py",
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":serializer",
+        ":thread_kv",
+        ":thread_run",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_library(
+    name = "fake_opnet_lib",
+    testonly = True,
+    srcs = ["tests/fake_opnet.py"],
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":executor_protocol",
+        ":serializer",
+        ":thread_kv",
+        "//lumesof:actgraph_lib",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_test(
+    name = "langgraph_operator_test",
+    srcs = ["tests/langgraph_operator_test.py"],
+    main = "tests/langgraph_operator_test.py",
+    lumesof_deps = [
+        ":actgraph_compile",
+        ":checkpoint_objects",
+        ":fake_opnet_lib",
+        ":langgraph_operator",
+        ":serializer",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "actgraph_compile_test",
+    srcs = ["tests/actgraph_compile_test.py"],
+    main = "tests/actgraph_compile_test.py",
+    lumesof_deps = [
+        ":actgraph_compile",
+        ":driver_loop",
+        ":executor_protocol",
+        ":task_dispatch",
+        ":thread_harness_lib",
+        ":thread_kv",
+    ],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "functional_api_test",
+    srcs = ["tests/functional_api_test.py"],
+    main = "tests/functional_api_test.py",
+    lumesof_deps = [
+        ":actgraph_compile",
+        ":checkpoint_saver",
+        ":driver_loop",
+        ":thread_harness_lib",
+        ":thread_kv",
+        ":thread_run",
+    ],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "graph_validation_test",
+    srcs = ["tests/graph_validation_test.py"],
+    main = "tests/graph_validation_test.py",
+    lumesof_deps = [
+        ":graph_validation",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "checkpoint_saver_test",
+    srcs = ["tests/checkpoint_saver_test.py"],
+    main = "tests/checkpoint_saver_test.py",
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":checkpoint_saver",
+        ":serializer",
+        ":thread_kv",
+        ":thread_run",
+    ],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "checkpoint_saver_conformance_test",
+    srcs = ["tests/checkpoint_saver_conformance_test.py"],
+    main = "tests/checkpoint_saver_conformance_test.py",
+    lumesof_deps = [
+        ":checkpoint_saver",
+        ":thread_kv",
+    ],
+    pip_install = ":checkpoint_conformance_site_packages",
+)
+
+lumesof_py_test(
+    name = "executor_protocol_test",
+    srcs = ["tests/executor_protocol_test.py"],
+    main = "tests/executor_protocol_test.py",
+    lumesof_deps = [
+        ":executor_protocol",
+        ":serializer",
+    ],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "task_executor_test",
+    srcs = ["tests/task_executor_test.py"],
+    main = "tests/task_executor_test.py",
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":executor_protocol",
+        ":serializer",
+        ":task_executor",
+        ":thread_kv",
+        "//lumesof:actgraph_lib",
+    ],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_library(
+    name = "thread_harness_lib",
+    testonly = True,
+    srcs = ["tests/thread_harness.py"],
+    lumesof_deps = [
+        ":actgraph_compile",
+        ":checkpoint_objects",
+        ":checkpoint_saver",
+        ":driver_loop",
+        ":serializer",
+        ":task_dispatch",
+        ":thread_kv",
+        ":thread_run",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_test(
+    name = "driver_loop_test",
+    srcs = ["tests/driver_loop_test.py"],
+    main = "tests/driver_loop_test.py",
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":driver_loop",
+        ":executor_protocol",
+        ":task_dispatch",
+        ":thread_harness_lib",
+        ":thread_kv",
+        ":thread_run",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_library(
+    name = "langgraph_test_operator_lib",
+    srcs = ["tests/langgraph_test_operator.py"],
+    lumesof_deps = [
+        ":actgraph_compile",
+        ":checkpoint_objects",
+        ":executor_protocol",
+        ":langgraph_operator",
+        ":promise_dispatch",
+        ":serializer",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_binary(
+    name = "langgraph_test_operator",
+    srcs = ["tests/langgraph_test_operator.py"],
+    main = "tests/langgraph_test_operator.py",
+    lumesof_deps = [":langgraph_test_operator_lib"],
+    pip_install = ":site_packages",
+)
+
+lumesof_oci_image(
+    name = "langgraph_test_operator_image",
+    binary = ":langgraph_test_operator",
+)
+
+genrule(
+    name = "langgraph_test_operator_test_repo_tags",
+    outs = ["langgraph_test_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumesof-langgraph-test-operator:latest\\n' > $@",
+)
+
+oci_load(
+    name = "langgraph_test_operator_test_load",
+    image = ":langgraph_test_operator_image",
+    repo_tags = ":langgraph_test_operator_test_repo_tags",
+)
+
+# Test only: the package's closure and `docker`.
+lumesof_req_lock(
+    name = "integration_test_requirements",
+    lockfile = "integration_test_requirements.lock",
+    requirements = [
+        "integration_test_requirements.txt",
+        "requirements.txt",
+        "//lumesof:actgraph_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "integration_test_site_packages",
+    lockfile = ":integration_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The docker suites' operator log reader; also read by
+# //lumecode/test_apps/langgraph_smoketest's standalone driver test.
+lumesof_py_library(
+    name = "operator_log_lib",
+    srcs = ["tests/operator_log.py"],
+    visibility = ["//lumecode/test_apps/langgraph_smoketest:__pkg__"],
+)
+
+lumesof_py_test(
+    name = "operator_log_test",
+    srcs = ["tests/operator_log_test.py"],
+    main = "tests/operator_log_test.py",
+    lumesof_deps = [":operator_log_lib"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_library(
+    name = "langgraph_opnet_harness_lib",
+    srcs = ["tests/langgraph_opnet_harness.py"],
+    lumesof_deps = [
+        ":checkpoint_objects",
+        ":langgraph_test_operator_lib",
+        ":operator_log_lib",
+        ":serializer",
+        "//lumesof:actgraph_lib",
+        # Temporary: internal CI-slot label helper (PR 20). Stripped before this
+        # package is externalized; retired by the slot-isolation design
+        # (CI_SLOT_ISOLATION_DESIGN.md, PR 22), whose Docker proxy labels
+        # containers itself. The one exception tests/import_boundary_test.py
+        # allows.
+        "//lumecode/actgraph/runtime/v1/executor/local:ci_slot_label_lib",
+    ],
+    std_deps = [
+        ":langgraph_envelope_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+lumesof_py_test(
+    name = "langgraph_operator_integration_test",
+    # Eternal, not long: each image load and push gets 600 s, and together
+    # they can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+    srcs = ["tests/langgraph_operator_integration_test.py"],
+    main = "tests/langgraph_operator_integration_test.py",
+    data = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+        ":langgraph_test_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        # The standalone driver runs the sidecar as a native subprocess.
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        ":graph_validation",
+        ":langgraph_opnet_harness_lib",
+        ":langgraph_test_operator_lib",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    pip_install = ":integration_test_site_packages",
+    # `docker`: the operator runs as a container on the host daemon, beside a
+    # `registry:2` container. `local`: none of that is reachable from a remote
+    # action. `exclusive` and `memory_heavy`: a full ActGraph run, which fails
+    # under resource pressure (CI_COORDINATOR_DESIGN.md section 4).
+    tags = [
+        "docker",
+        "exclusive",
+        "memory_heavy",
+    ],
+)
+
+lumesof_py_test(
+    name = "conformance_criteria_test",
+    # Eternal, not long: each image load and push gets 600 s, and together
+    # they can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+    srcs = ["tests/conformance_criteria_test.py"],
+    main = "tests/conformance_criteria_test.py",
+    data = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+        ":langgraph_test_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        ":langgraph_opnet_harness_lib",
+        ":langgraph_test_operator_lib",
+        ":operator_log_lib",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+    ],
+    std_deps = [":langgraph_envelope_py_pb2"],
+    pip_install = ":integration_test_site_packages",
+    # As `langgraph_operator_integration_test`: the operator runs as a
+    # container on the host daemon, and a full ActGraph run fails under
+    # resource pressure.
+    tags = [
+        "docker",
+        "exclusive",
+        "memory_heavy",
+    ],
+)

@@ -1,0 +1,21 @@
+--- BUILD.bazel
++++ BUILD.bazel
+@@ -297,7 +297,17 @@
+ libunwind_srcs = [
+     "src/elfxx.h",
+     "src/elfxx.c",
+-] + dwarf_srcs + mi_srcs + unwind_srcs + arm64_srcs + arm_srcs + x86_64_srcs + linux_srcs
++] + dwarf_srcs + mi_srcs + select({
++    # The condition is the unwinder, not the compiler: GCC's C++ runtime raises
++    # exceptions through libgcc's unwinder, and a second _Unwind_*
++    # implementation linked beside it serves some frames and not others, so a
++    # thrown exception reaches std::terminate. The supported builds are clang
++    # with libc++ (keeps them) and GCC with libstdc++; a clang build against
++    # libstdc++ is not supported. Without these files the library still
++    # provides the unw_* API folly uses.
++    "@rules_cc//cc/compiler:gcc": [],
++    "//conditions:default": unwind_srcs,
++}) + arm64_srcs + arm_srcs + x86_64_srcs + linux_srcs
+ 
+ libunwind_textual_hdrs = [
+     "src/elfxx.c",

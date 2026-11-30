@@ -1,0 +1,197 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_oci//oci:defs.bzl", "oci_load")
+load("@rules_proto_grpc_python//:defs.bzl", "python_proto_library")
+
+load("//bazel/pkg:rules.bzl", "lumesof_oci_image")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# The operator binaries' site packages, shared with the other smoke apps: the
+# operators need only the ActGraph SDK's closure.
+_PIP_INSTALL = "//lumecode/test_apps/smoke_test:smoke_test_site_packages"
+
+# (binary and source name, image name) of each operator. The DAG operator
+# names are in `tool_call_common.py`.
+_OPERATORS = [
+    ("agent_operator", "agent"),
+    ("echo_operator", "echo"),
+    ("sum_operator", "sum"),
+    ("hold_operator", "hold"),
+    ("cycle_a_operator", "cycle-a"),
+    ("cycle_b_operator", "cycle-b"),
+    ("sink_operator", "sink"),
+]
+
+proto_library(
+    name = "tool_call_smoketest_proto",
+    srcs = ["tool_call_smoketest.proto"],
+)
+
+python_proto_library(
+    name = "tool_call_smoketest_py_pb2",
+    protos = [":tool_call_smoketest_proto"],
+    legacy_create_init = False,
+)
+
+lumesof_py_library(
+    name = "tool_call_common",
+    srcs = ["tool_call_common.py"],
+    lumesof_deps = ["//lumesof:actgraph_lib"],
+    std_deps = [":tool_call_smoketest_py_pb2"],
+)
+
+lumesof_py_library(
+    name = "cycle_frame",
+    srcs = ["cycle_frame.py"],
+    lumesof_deps = [
+        ":tool_call_common",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":tool_call_smoketest_py_pb2"],
+)
+
+[
+    lumesof_py_library(
+        name = name + "_lib",
+        srcs = [name + ".py"],
+        lumesof_deps = [
+            ":cycle_frame",
+            ":tool_call_common",
+            "//lumesof:actgraph_lib",
+        ],
+        std_deps = [":tool_call_smoketest_py_pb2"],
+    )
+    for name, _ in _OPERATORS
+]
+
+[
+    lumesof_py_binary(
+        name = name,
+        srcs = [name + ".py"],
+        main = name + ".py",
+        lumesof_deps = [":" + name + "_lib"],
+        pip_install = _PIP_INSTALL,
+    )
+    for name, _ in _OPERATORS
+]
+
+[
+    lumesof_oci_image(
+        name = name + "_image",
+        binary = ":" + name,
+    )
+    for name, _ in _OPERATORS
+]
+
+[
+    genrule(
+        name = name + "_test_repo_tags",
+        outs = [name + "_test_repo_tags.txt"],
+        cmd = "printf 'localhost/lumeflow-tool-call-smoke-%s:latest\\n' > $@" % image,
+    )
+    for name, image in _OPERATORS
+]
+
+[
+    oci_load(
+        name = name + "_test_load",
+        image = ":" + name + "_image",
+        repo_tags = ":" + name + "_test_repo_tags",
+    )
+    for name, _ in _OPERATORS
+]
+
+lumesof_py_library(
+    name = "smoke_flow",
+    srcs = ["smoke_flow.py"],
+    lumesof_deps = [
+        ":tool_call_common",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [":tool_call_smoketest_py_pb2"],
+)
+
+lumesof_py_test(
+    name = "smoke_flow_test",
+    srcs = ["tests/smoke_flow_test.py"],
+    main = "tests/smoke_flow_test.py",
+    lumesof_deps = [
+        ":smoke_flow",
+        ":tool_call_common",
+        "//lumecode/actgraph/runtime/v1/graph:flow_graph",
+        "//lumesof:actgraph_lib",
+    ] + [":" + name + "_lib" for name, _ in _OPERATORS],
+    std_deps = [":tool_call_smoketest_py_pb2"],
+    pip_install = _PIP_INSTALL,
+)
+
+lumesof_py_test(
+    name = "tool_call_standalone_driver_test",
+    srcs = ["tests/tool_call_standalone_driver_test.py"],
+    main = "tests/tool_call_standalone_driver_test.py",
+    # Eternal, not long: each image load and push gets 600 s, and seven images
+    # can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+    # `docker`: every operator runs as a container on the host daemon, beside a
+    # `registry:2` container. `exclusive` and `memory_heavy`: a full ActGraph
+    # run, which fails under resource pressure (CI_COORDINATOR_DESIGN.md
+    # section 4).
+    tags = [
+        "docker",
+        "exclusive",
+        "memory_heavy",
+    ],
+    data = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ] + [":" + name + "_test_load" for name, _ in _OPERATORS],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_lib",
+        ":smoke_flow",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = "//lumecode/actgraph/runtime/v1/flow_server:flow_server_test_site_packages",
+)
+
+# The same scenario with no Docker: a real Flow Server, OpNet server, braft
+# substrate and sidecar per operator, and the operator classes connected in
+# this process to their sidecars (`InProcessOperatorDockerApi` replaces the
+# container and nothing else).
+lumesof_py_test(
+    name = "tool_call_in_process_test",
+    srcs = ["tests/tool_call_in_process_test.py"],
+    main = "tests/tool_call_in_process_test.py",
+    # The flow schema's in-memory PostgreSQL and a whole substrate; one
+    # scenario waits out the hold grace and two deadlock detections.
+    timeout = "long",
+    # A whole Flow Server, substrate and sidecars, like
+    # `//lumecode/actgraph/runtime/v1/cluster_api:sync_integration_test`.
+    tags = ["exclusive"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        ":smoke_flow",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:in_process_operator_docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ] + [":" + name + "_lib" for name, _ in _OPERATORS],
+    std_deps = ["//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2"],
+    pip_install = "//lumecode/actgraph/runtime/v1/flow_server:flow_server_test_site_packages",
+)

@@ -1,0 +1,3 @@
+# protobuf<7: the bound //lumecode/actgraph/runtime/v1/operator:protobuf_bound_requirements.txt
+# explains (one protobuf major in a runfiles tree). Named only on this package's locks.
+protobuf<7

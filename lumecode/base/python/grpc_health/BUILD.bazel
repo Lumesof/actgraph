@@ -1,0 +1,27 @@
+load("//bazel/python:rules.bzl",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+lumesof_py_library(
+    name = "pylib",
+    srcs = glob(["*.py"]),
+    std_deps = [
+        "//lumecode/base/proto/grpc_health:grpc_health_grpc",
+        "//lumecode/base/proto/grpc_health:grpc_health_py_pb2",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "health_service_test",
+    srcs = [
+        "tests/health_service_test.py",
+    ],
+    lumesof_deps = [
+        ":pylib",
+    ],
+    main = "tests/health_service_test.py",
+    pip_install = "//lumecode/actgraph/runtime/v1/flow_server:flow_server_site_packages",
+    python_version = "PY3",
+)

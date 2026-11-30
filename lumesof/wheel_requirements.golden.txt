@@ -1,0 +1,17 @@
+grpclib
+opentelemetry-api
+opentelemetry-exporter-otlp
+opentelemetry-sdk
+protobuf<7
+SQLAlchemy
+asyncpg
+protobuf
+sqlalchemy-cockroachdb
+google-auth>=2.29
+requests
+uv
+google-auth
+google-cloud-storage
+httpx
+pg8000
+sqlalchemy

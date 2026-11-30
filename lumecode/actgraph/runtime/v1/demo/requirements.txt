@@ -1,0 +1,19 @@
+grpclib
+# Bounded to the major of the Bazel-provided protobuf runtime. This package
+# puts a complete pip `google/protobuf` on `sys.path` beside the one
+# MODULE.bazel's `bazel_dep(name = "protobuf")` provides, and the
+# `google._upb._message` C extension is always the pip one because the Bazel
+# tree ships none. Two majors in one runfiles is a runtime that fails on the
+# first proto import: pip protobuf 7.36.0's extension needs
+# `message.FrozenInstanceError`, which the 6.33.x pure-Python runtime does not
+# define. The committed lock here is on 7.34.0 and passes only because that
+# release happens not to need the missing symbol; the next unbounded
+# regeneration lands on 7.36+.
+#
+# This file is read only by `:demo_requirements`, a `lumesof_req_lock`, and by
+# no `lumesof_py_library` -- a library's `requirements` attribute propagates
+# through every transitive `lumesof_deps` edge and can reach the published SDK
+# wheel's `Requires-Dist`, which `//lumesof:wheel_requirements_golden_test`
+# checks. The lock is deliberately not regenerated here.
+protobuf<7
+requests

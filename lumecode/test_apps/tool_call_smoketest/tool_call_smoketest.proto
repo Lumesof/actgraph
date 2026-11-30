@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+// This package is a wire identity, not a path, and keeps its original
+// lumecode.apps spelling even though the file now lives under
+// lumecode/test_apps. DESCRIPTOR.full_name feeds DAG port type URLs and packed
+// Any payloads, so renaming it would change every type URL the app's jobs and
+// tests carry.
+package lumecode.apps.tool_call_smoketest;
+
+// One request sent through the sync job. The agent runs its loop once per
+// request: `text` goes to the echo tool, `addends` to the sum tool.
+message ToolCallRequest {
+  string request_id = 1;
+  string text = 2;
+  repeated int64 addends = 3;
+}
+
+// The agent's reply: what each step of its loop saw.
+message ToolCallReply {
+  string request_id = 1;
+  // The echo tool's answer to `text`.
+  string echo_text = 2;
+  // The sum tool's answer, which it computes from echo's answers.
+  int64 sum = 3;
+  // The started-then-cancelled hold call: the kind and class of the error its
+  // Future raised once cancelled.
+  string cancel_kind = 4;
+  string cancel_error_class = 5;
+  // The deadlocked cycle call: the kind and class of the error the agent got,
+  // and every frame that saw `CallDeadlockError`, innermost first, the agent last.
+  string deadlock_kind = 6;
+  string deadlock_error_class = 7;
+  repeated string deadlock_frames = 8;
+  // Anything the agent saw that its loop did not expect.
+  repeated string failures = 9;
+}
+
+// The echo tool's request and response: the response is the request.
+message EchoMessage {
+  string request_id = 1;
+  string text = 2;
+}
+
+message SumRequest {
+  string request_id = 1;
+  repeated int64 addends = 2;
+}
+
+message SumResponse {
+  int64 sum = 1;
+}
+
+// The hold tool waits until its call is cancelled.
+message HoldRequest {
+  string request_id = 1;
+}
+
+message HoldResponse {
+  string request_id = 1;
+}
+
+// Asks the hold tool's `status` port whether the hold call of `request_id` is
+// parked: its handler has made the Promise it waits on.
+message HoldStatusRequest {
+  string request_id = 1;
+}
+
+message HoldStatusResponse {
+  string request_id = 1;
+  bool parked = 2;
+}
+
+// One frame of the cycle: cycle-a calls cycle-b, which calls cycle-a again.
+message CycleRequest {
+  string request_id = 1;
+  int32 depth = 2;
+}
+
+message CycleResponse {
+  string request_id = 1;
+}
+
+// What the agent and the tools publish on their `events` ports, all into the
+// sink's one `events` port (a link with several producers).
+message ToolEvent {
+  string request_id = 1;
+  string source = 2;
+  string kind = 3;
+  string detail = 4;
+}

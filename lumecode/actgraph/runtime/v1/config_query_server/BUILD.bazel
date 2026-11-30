@@ -1,0 +1,268 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_proto_grpc_python//:defs.bzl", "python_grpclib_library", "python_proto_library")
+load("//bazel/pkg:rules.bzl",
+     "lumesof_app_image",
+     "lumesof_oci_image",
+     "lumesof_oci_image_publish")
+load("//bazel/python:rules.bzl",
+     "lumesof_pip_install",
+     "lumesof_py_binary",
+     "lumesof_py_library",
+     "lumesof_py_test",
+     "lumesof_req_lock")
+
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "config_query_server_proto",
+    srcs = ["config_query_server.proto"],
+    deps = [
+        "@protobuf//:struct_proto",
+    ],
+)
+
+python_proto_library(
+    name = "config_query_server_py_pb2",
+    protos = [
+        ":config_query_server_proto",
+        "@protobuf//:struct_proto",
+    ],
+    legacy_create_init = False,
+)
+
+python_grpclib_library(
+    name = "config_query_server_py_grpc",
+    protos = [":config_query_server_proto"],
+    legacy_create_init = False,
+)
+
+lumesof_py_library(
+    name = "snapshot_lib",
+    srcs = ["snapshot.py"],
+    std_deps = [
+        ":config_query_server_py_pb2",
+    ],
+)
+
+lumesof_req_lock(
+    name = "config_query_server_requirements",
+    lockfile = "config_query_server_requirements.lock",
+    requirements = [
+        ":requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "config_query_server_site_packages",
+    lockfile = "config_query_server_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_library(
+    name = "manifest_bundle_loader_lib",
+    srcs = ["manifest_bundle_loader.py"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "export_registry_lib",
+    srcs = ["export_registry.py"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "snapshot_builder_lib",
+    srcs = ["snapshot_builder.py"],
+    lumesof_deps = [
+        ":export_registry_lib",
+        ":manifest_bundle_loader_lib",
+        ":snapshot_lib",
+        "//lumecode/base/python/net:pylib",
+    ],
+)
+
+lumesof_py_library(
+    name = "client_lib",
+    srcs = ["config_query_server_client.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+    ],
+    std_deps = [
+        ":config_query_server_py_grpc",
+        ":config_query_server_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "service_lib",
+    srcs = ["config_query_server.py"],
+    lumesof_deps = [
+        ":snapshot_lib",
+        "//lumecode/base/python/logging:pylib",
+    ],
+    std_deps = [
+        ":config_query_server_py_grpc",
+        ":config_query_server_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "config_query_server_bin",
+    srcs = ["config_query_server_main.py"],
+    main = "config_query_server_main.py",
+    lumesof_deps = [
+        ":service_lib",
+        ":snapshot_builder_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+    ],
+    pip_install = ":config_query_server_site_packages",
+)
+
+lumesof_app_image(
+    name = "config_query_server_app_image",
+    binary = ":config_query_server_bin",
+)
+
+lumesof_oci_image(
+    name = "config_query_server_oci_image",
+    binary = ":config_query_server_bin",
+)
+
+lumesof_oci_image_publish(
+    name = "config_query_server_oci_publish",
+    image = ":config_query_server_oci_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-config_query_server-config_query_server_oci_image",
+)
+
+lumesof_py_test(
+    name = "config_query_server_client_test",
+    srcs = ["tests/config_query_server_client_test.py"],
+    main = "tests/config_query_server_client_test.py",
+    data = [
+        "tests/testdata/valid_manifest_bundle.yaml",
+    ],
+    lumesof_deps = [
+        ":client_lib",
+        ":service_lib",
+        ":snapshot_builder_lib",
+    ],
+    pip_install = ":config_query_server_site_packages",
+    std_deps = [
+        ":config_query_server_py_pb2",
+        "@protobuf//:protobuf_python",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+lumesof_py_test(
+    name = "config_query_server_service_test",
+    srcs = ["tests/config_query_server_service_test.py"],
+    main = "tests/config_query_server_service_test.py",
+    data = [
+        "tests/testdata/valid_manifest_bundle.yaml",
+    ],
+    lumesof_deps = [
+        "//lumecode/base/python/logging:pylib",
+        ":service_lib",
+        ":snapshot_builder_lib",
+    ],
+    pip_install = ":config_query_server_site_packages",
+    std_deps = [
+        ":config_query_server_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+lumesof_py_test(
+    name = "config_query_server_main_test",
+    srcs = [
+        "config_query_server_main.py",
+        "tests/config_query_server_main_test.py",
+    ],
+    main = "tests/config_query_server_main_test.py",
+    lumesof_deps = [
+        ":service_lib",
+        ":snapshot_builder_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+    ],
+    pip_install = ":config_query_server_site_packages",
+)
+
+lumesof_py_test(
+    name = "config_query_server_proto_test",
+    srcs = ["tests/config_query_server_proto_test.py"],
+    main = "tests/config_query_server_proto_test.py",
+    std_deps = [
+        ":config_query_server_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "config_query_server_manifest_parser_test",
+    srcs = ["tests/config_query_server_manifest_parser_test.py"],
+    main = "tests/config_query_server_manifest_parser_test.py",
+    data = [
+        "tests/testdata/duplicate_registry_manifest_bundle.yaml",
+        "tests/testdata/json_registry_payload_manifest_bundle.yaml",
+        "tests/testdata/malformed_manifest_bundle.yaml",
+        "tests/testdata/missing_registry_manifest_bundle.yaml",
+        "tests/testdata/valid_manifest_bundle.yaml",
+    ],
+    lumesof_deps = [
+        ":export_registry_lib",
+        ":manifest_bundle_loader_lib",
+    ],
+    pip_install = ":config_query_server_site_packages",
+    std_deps = [
+        "@rules_python//python/runfiles",
+    ],
+)
+
+lumesof_py_test(
+    name = "config_query_server_snapshot_test",
+    srcs = ["tests/config_query_server_snapshot_test.py"],
+    main = "tests/config_query_server_snapshot_test.py",
+    data = [
+        "tests/testdata/blank_config_service_url_manifest_bundle.yaml",
+        "tests/testdata/invalid_executor_type_manifest_bundle.yaml",
+        "tests/testdata/blank_operator_log_level_manifest_bundle.yaml",
+        "tests/testdata/blank_opnet_operator_target_manifest_bundle.yaml",
+        "tests/testdata/duplicate_export_key_manifest_bundle.yaml",
+        "tests/testdata/duplicate_replica_id_manifest_bundle.yaml",
+        "tests/testdata/invalid_cluster_id_manifest_bundle.yaml",
+        "tests/testdata/invalid_operator_log_level_manifest_bundle.yaml",
+        "tests/testdata/invalid_opnet_operator_target_manifest_bundle.yaml",
+        "tests/testdata/local_executor_type_manifest_bundle.yaml",
+        "tests/testdata/malformed_bridge_endpoint_manifest_bundle.yaml",
+        "tests/testdata/non_integer_shard_index_manifest_bundle.yaml",
+        "tests/testdata/missing_required_key_manifest_bundle.yaml",
+        "tests/testdata/valid_manifest_bundle.yaml",
+    ],
+    lumesof_deps = [
+        ":export_registry_lib",
+        ":manifest_bundle_loader_lib",
+        ":snapshot_builder_lib",
+        ":snapshot_lib",
+    ],
+    pip_install = ":config_query_server_site_packages",
+    std_deps = [
+        "@rules_python//python/runfiles",
+    ],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

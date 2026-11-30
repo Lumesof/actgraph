@@ -1,0 +1,97 @@
+oci_external = use_extension("@rules_oci//oci:extensions.bzl", "oci")
+
+oci_external.pull(
+    name = "lumesof_gcloud_image",
+    digest = "sha256:fb7985d2b302e15995b85a7666571e0a484c2a0d1742d144804a6c2c8a42190d",
+    image = "gcr.io/google.com/cloudsdktool/google-cloud-cli",
+    platforms = ["linux/amd64"],
+)
+
+oci_external.pull(
+    name = "lumesof_base_image",
+    digest = "sha256:48846c379d845951d17cd7c49ed636b11af5e2c9258c9d4347f915d12200310c",
+    image = "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumesof-base",
+    platforms = ["linux/amd64"],
+)
+
+oci_external.pull(
+    name = "ollama_operator_base_image_qwen25_1_5b",
+    image = "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumesof-ollama-operator-base-qwen2.5-1.5b",
+    platforms = ["linux/amd64"],
+    digest = "sha256:0c6fd627c8e7f8702c7b1a82725075a92177af98d19a3983768ef7bcacb0ec8a",
+)
+oci_external.pull(
+    name = "ollama_operator_base_image_qwen25_3b",
+    image = "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumesof-ollama-operator-base-qwen2.5-3b",
+    platforms = ["linux/amd64"],
+    digest = "sha256:fbedab47ff5983fea16f8b8ce828098065256a7172a02dc6fb446ca90bbbc692",
+)
+oci_external.pull(
+    name = "ollama_operator_base_image_qwen25_7b",
+    image = "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumesof-ollama-operator-base-qwen2.5-7b",
+    platforms = ["linux/amd64"],
+    digest = "sha256:8b071c110cbd5c7557db16ab5092def8f3f2d6c964ceae4eec753db7de4fb23c",
+)
+oci_external.pull(
+    name = "ollama_operator_base_image_nomic_embed_text_v1_5",
+    image = "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumesof-ollama-operator-base-nomic-embed-text-v1.5",
+    platforms = ["linux/amd64"],
+    digest = "sha256:8412e84be3125e8d5d76598c2c0126e3c84156844df42f496c7312e89a60140a",
+)
+oci_external.pull(
+    name = "ollama_operator_base_image_mxbai_embed_large",
+    image = "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumesof-ollama-operator-base-mxbai-embed-large",
+    platforms = ["linux/amd64"],
+    digest = "sha256:8fd1f2e3618f498c92affb3a4e1fe49eea65b1e9c038ae51c0d630c42c315272",
+)
+oci_external.pull(
+    name = "ollama_operator_base_image_nomic_embed_text_v2_moe",
+    image = "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumesof-ollama-operator-base-nomic-embed-text-v2-moe",
+    platforms = ["linux/amd64"],
+    digest = "sha256:c4342667c77edda1f057b8803eea9905bda62a4c2513f2d8c90101061482427e",
+)
+
+# Throwaway registry for Docker-backed tests: `registry:2` (distribution 2.8.3
+# as of 2026-11-13), pinned by its index digest on Docker Hub's GCR mirror so a
+# test never pulls from Docker Hub. Loaded by
+# //lumecode/actgraph/runtime/v1/test_utils:test_registry_load.
+oci_external.pull(
+    name = "test_registry_image",
+    digest = "sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+    image = "mirror.gcr.io/library/registry",
+    platforms = ["linux/amd64"],
+)
+
+# Busybox for Docker-backed tests: `busybox:1.36` as of 2026-11-13, pinned by
+# its index digest on Docker Hub's GCR mirror. Loaded by
+# //lumecode/actgraph/runtime/v1/test_utils:test_busybox_load.
+oci_external.pull(
+    name = "test_busybox_image",
+    digest = "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+    image = "mirror.gcr.io/library/busybox",
+    platforms = ["linux/amd64"],
+)
+
+use_repo(
+    oci_external,
+    "lumesof_gcloud_image",
+    "lumesof_gcloud_image_linux_amd64",
+    "lumesof_base_image",
+    "lumesof_base_image_linux_amd64",
+    "ollama_operator_base_image_qwen25_1_5b",
+    "ollama_operator_base_image_qwen25_1_5b_linux_amd64",
+    "ollama_operator_base_image_qwen25_3b",
+    "ollama_operator_base_image_qwen25_3b_linux_amd64",
+    "ollama_operator_base_image_qwen25_7b",
+    "ollama_operator_base_image_qwen25_7b_linux_amd64",
+    "ollama_operator_base_image_nomic_embed_text_v1_5",
+    "ollama_operator_base_image_nomic_embed_text_v1_5_linux_amd64",
+    "ollama_operator_base_image_mxbai_embed_large",
+    "ollama_operator_base_image_mxbai_embed_large_linux_amd64",
+    "ollama_operator_base_image_nomic_embed_text_v2_moe",
+    "ollama_operator_base_image_nomic_embed_text_v2_moe_linux_amd64",
+    "test_busybox_image",
+    "test_busybox_image_linux_amd64",
+    "test_registry_image",
+    "test_registry_image_linux_amd64",
+)

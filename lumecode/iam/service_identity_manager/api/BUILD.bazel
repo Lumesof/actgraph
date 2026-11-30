@@ -1,0 +1,162 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+lumesof_py_library(
+    name = "contract",
+    srcs = ["contract.py"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "client",
+    srcs = ["client.py"],
+    lumesof_deps = [":contract"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "fake",
+    srcs = ["fake.py"],
+    lumesof_deps = [
+        ":contract",
+        # `FakeSimApi` authenticates a real minted access token the way the
+        # frontend does, so the fixture needs the verifier; and
+        # `mintBootstrapAccessToken` mints the real §6.2 bootstrap token by
+        # calling the library's `bootstrap` sequence. Certificates are issued
+        # through `delegation`, as SIM design §8 says the backend issues them.
+        # Restart recovery reads the `x5c` leaf back out of an already-verified
+        # token with the same strict JOSE decoder the verifier uses.
+        "//lumecode/iam/common:jose_codec",
+        # The issuer and audiences it holds, as the real frontend reads them
+        # (unified design §4.5).
+        "//lumecode/iam/common:token_env",
+        "//lumecode/iam/service_identity_tokens:bootstrap",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "authority_scenarios",
+    testonly = True,
+    srcs = ["tests/authority_scenarios.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":contract",
+        ":fake",
+        "//lumecode/iam/service_identity_tokens:bootstrap",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+    ],
+    requirements = ["requirements.txt"],
+    # A library rather than a test source so both suites can import it: the
+    # in-process one below, and the served one in
+    # `//lumecode/iam/service_identity_manager/fake_authority`. It carries no
+    # tests of its own; a scenario runs only when a suite names it.
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "identity_audience_fixture",
+    testonly = True,
+    srcs = ["tests/identity_audience_fixture.py"],
+    # `TEST_IDENTITY_AUDIENCE`, for every SIM-side suite: the shared test
+    # environment's audiences. No requirements, so linking it changes no
+    # suite's lock.
+    lumesof_deps = ["//lumecode/iam/common:token_env_fixture"],
+    visibility = ["//lumecode/iam/service_identity_manager:__subpackages__"],
+)
+
+lumesof_req_lock(
+    name = "service_identity_manager_api_requirements",
+    lockfile = "service_identity_manager_api_requirements.lock",
+    # Its requirements include the testonly scenario helper; only tests install
+    # from this lock.
+    testonly = True,
+    requirements = [
+        # Listed explicitly, not inherited: `lumesof_deps` links a library in
+        # but contributes nothing to the lock.
+        ":authority_scenarios",
+        ":client",
+        ":fake",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "service_identity_manager_api_requirements.lock",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "contract_test",
+    srcs = ["tests/test_contract.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":authority_scenarios",
+        ":contract",
+        ":fake",
+        ":identity_audience_fixture",
+        # The bootstrap-scope tests present tokens the Security Controller
+        # really minted, not strings the fake handed out, and the shared-issuer
+        # test verifies one against the anchor of a second fake. `bootstrap`
+        # is the library the §6.2 sequence lives in; the pin test mints with
+        # it and with the scenario helper and compares the two.
+        "//lumecode/iam/service_identity_tokens:bootstrap",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    main = "tests/test_contract.py",
+    pip_install = ":site_packages",
+)
+
+# The OIDC design §16.4 identity profile, through the fake's real routes and
+# the real token library.
+lumesof_py_test(
+    name = "certified_identity_test",
+    srcs = ["tests/test_certified_identity.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":contract",
+        ":fake",
+        ":identity_audience_fixture",
+        "//lumecode/iam/service_identity_tokens:bootstrap",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    main = "tests/test_certified_identity.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "client_test",
+    srcs = ["tests/test_client.py"],
+    lumesof_deps = [
+        ":client",
+        ":contract",
+        "//lumecode/iam/http_token_transport:basic_token",
+    ],
+    main = "tests/test_client.py",
+    pip_install = ":site_packages",
+)

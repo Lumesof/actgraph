@@ -1,0 +1,166 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+lumesof_py_library(
+    name = "jose_codec",
+    srcs = ["jose_codec.py"],
+)
+
+lumesof_py_library(
+    name = "token_contract",
+    srcs = ["token_contract.py"],
+    lumesof_deps = [":jose_codec"],
+)
+
+# The one reader of the token variables of unified design §4.5.
+lumesof_py_library(
+    name = "token_env",
+    srcs = ["token_env.py"],
+    lumesof_deps = [":token_contract"],
+)
+
+# Token values for tests (unified design §4.5): one test-shaped environment read
+# through `readTokenEnv`, and the issuer and audience token-library unit tests
+# configure. No production code depends on it.
+lumesof_py_library(
+    name = "token_env_fixture",
+    testonly = True,
+    srcs = ["testing/token_env_fixture.py"],
+    lumesof_deps = [":token_env"],
+    visibility = [
+        "//lumecode:__subpackages__",
+        "//lumesof:__pkg__",
+    ],
+)
+
+lumesof_py_test(
+    name = "token_env_test",
+    srcs = ["tests/test_token_env.py"],
+    lumesof_deps = [
+        ":token_contract",
+        ":token_env",
+    ],
+    main = "tests/test_token_env.py",
+)
+
+lumesof_py_library(
+    name = "dispatch",
+    srcs = ["dispatch.py"],
+    lumesof_deps = [
+        ":jose_codec",
+        ":token_contract",
+    ],
+)
+
+# The gRPC-to-HTTP error mapping shared by auth-simapi and auth-ctsapi
+# (SIM design §12, CTS design §8). Imports nothing from grpclib.
+lumesof_py_library(
+    name = "http_error_mapping",
+    srcs = ["http_error_mapping.py"],
+    requirements = ["requirements.txt"],
+)
+
+# The test lock for `http_error_mapping_test`: the library's closure plus httpx,
+# which drives a real FastAPI app through `httpx.ASGITransport`.
+lumesof_req_lock(
+    name = "common_test_requirements",
+    lockfile = "common_test_requirements.lock",
+    requirements = [
+        ":http_error_mapping",
+        "test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "test_site_packages",
+    lockfile = "common_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "http_error_mapping_test",
+    srcs = ["tests/test_http_error_mapping.py"],
+    lumesof_deps = [":http_error_mapping"],
+    main = "tests/test_http_error_mapping.py",
+    pip_install = ":test_site_packages",
+)
+
+lumesof_py_test(
+    name = "token_contract_test",
+    srcs = ["tests/test_token_contract.py"],
+    lumesof_deps = [
+        ":jose_codec",
+        ":token_contract",
+        ":token_env_fixture",
+    ],
+    main = "tests/test_token_contract.py",
+)
+
+lumesof_py_test(
+    name = "jose_codec_test",
+    srcs = ["tests/test_jose_codec.py"],
+    lumesof_deps = [
+        ":jose_codec",
+        # For the token-library error classes the real callers pass; the codec
+        # itself does not depend on this.
+        ":token_contract",
+    ],
+    main = "tests/test_jose_codec.py",
+)
+
+lumesof_py_test(
+    name = "dispatch_test",
+    srcs = ["tests/test_dispatch.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":dispatch",
+        ":jose_codec",
+        ":token_contract",
+    ],
+    main = "tests/test_dispatch.py",
+)
+
+# The work permit format User Manager's and Service Identity Manager's permits
+# share (identity design §4.3): `typ`, header and signature checks, the time
+# window, encoding against a given Ed25519 key. Each issuer owns its claims.
+lumesof_py_library(
+    name = "work_permit_format",
+    srcs = ["work_permit_format.py"],
+    lumesof_deps = [
+        ":jose_codec",
+        ":token_contract",
+    ],
+    requirements = ["work_permit_requirements.txt"],
+)
+
+lumesof_req_lock(
+    name = "work_permit_format_test_requirements",
+    lockfile = "work_permit_format_test_requirements.lock",
+    requirements = [":work_permit_format"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "work_permit_format_test_site_packages",
+    lockfile = "work_permit_format_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "work_permit_format_test",
+    srcs = ["tests/test_work_permit_format.py"],
+    lumesof_deps = [
+        ":token_contract",
+        ":work_permit_format",
+    ],
+    main = "tests/test_work_permit_format.py",
+    pip_install = ":work_permit_format_test_site_packages",
+)

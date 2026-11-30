@@ -1,0 +1,305 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+# Writes operator images without Docker
+# (lumesof/OPERATOR_IMAGE_BUILD_DESIGN.md section 2). Standard library
+# only, so there is no requirements.txt.
+lumesof_py_library(
+    name = "oci_image_writer",
+    srcs = ["oci_image_writer.py"],
+    visibility = ["//visibility:public"],
+)
+
+# Test support: the real `distribution` registry with a `SyncRegistryClient`
+# and a test base image. Test targets carry the binary in `data`, name it in
+# DISTRIBUTION_REGISTRY_BINARY, and install a lock with httpx.
+lumesof_py_library(
+    name = "registry_fixture",
+    srcs = ["tests/registry_fixture.py"],
+    lumesof_deps = [
+        ":oci_image_writer",
+        "//lumecode/base/python/oci:registry_client",
+        "//lumecode/base/python/oci:registry_process",
+    ],
+    testonly = True,
+    visibility = ["//lumecode/test_apps/sdk_build_smoke:__pkg__"],
+)
+
+lumesof_py_test(
+    name = "oci_image_writer_test",
+    srcs = ["tests/oci_image_writer_test.py"],
+    main = "tests/oci_image_writer_test.py",
+    data = ["@distribution_registry_linux_amd64//:registry"],
+    env = {
+        "DISTRIBUTION_REGISTRY_BINARY": "$(rlocationpath @distribution_registry_linux_amd64//:registry)",
+    },
+    lumesof_deps = [
+        ":base_image",
+        ":oci_image_writer",
+        ":operator_image_builder",
+        ":registry_fixture",
+    ],
+    pip_install = ":operator_image_builder_test_site_packages",
+)
+
+# The fixed image settings: paths, user, workdir, entrypoint, env, and the code
+# layer (lumesof/OPERATOR_IMAGE_BUILD_DESIGN.md section 2).
+lumesof_py_library(
+    name = "operator_image_spec",
+    srcs = ["operator_image_spec.py"],
+    lumesof_deps = [":oci_image_writer"],
+    visibility = ["//visibility:public"],
+)
+
+# Captures an operator class's source for the code layer (design section 3).
+lumesof_py_library(
+    name = "source_capture",
+    srcs = ["source_capture.py"],
+    lumesof_deps = [
+        ":oci_image_writer",
+        ":operator_image_spec",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The image entrypoint's runner: imports <module>:<Class> and calls runMain.
+lumesof_py_library(
+    name = "operator_runner",
+    srcs = ["operator_runner.py"],
+    lumesof_deps = ["//lumecode/actgraph/runtime/v1/operator"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "source_capture_test",
+    srcs = ["tests/source_capture_test.py"],
+    main = "tests/source_capture_test.py",
+    lumesof_deps = [
+        ":oci_image_writer",
+        ":source_capture",
+        "//lumecode/actgraph/runtime/v1/operator",
+    ],
+)
+
+lumesof_py_test(
+    name = "operator_runner_test",
+    srcs = ["tests/operator_runner_test.py"],
+    main = "tests/operator_runner_test.py",
+    lumesof_deps = [
+        ":operator_image_spec",
+        ":operator_runner",
+        "//lumecode/actgraph/runtime/v1/operator",
+    ],
+)
+
+lumesof_py_test(
+    name = "operator_image_spec_test",
+    srcs = ["tests/operator_image_spec_test.py"],
+    main = "tests/operator_image_spec_test.py",
+    lumesof_deps = [
+        ":oci_image_writer",
+        ":operator_image_spec",
+        ":operator_runner",
+        ":source_capture",
+        "//lumecode/actgraph/runtime/v1/operator",
+    ],
+)
+
+# `uv` resolves and installs the operator's requirements for the image's
+# platform (lumesof/OPERATOR_IMAGE_BUILD_DESIGN.md section 2, "Dependency layer").
+lumesof_py_library(
+    name = "dependency_layer",
+    srcs = ["dependency_layer.py"],
+    lumesof_deps = [
+        ":oci_image_writer",
+        ":operator_image_spec",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "dependency_layer_test_requirements",
+    lockfile = "dependency_layer_test_requirements.lock",
+    requirements = [":dependency_layer"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "dependency_layer_test_site_packages",
+    lockfile = "dependency_layer_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "dependency_layer_test",
+    srcs = ["tests/dependency_layer_test.py"],
+    main = "tests/dependency_layer_test.py",
+    lumesof_deps = [
+        ":dependency_layer",
+        ":oci_image_writer",
+    ],
+    pip_install = ":dependency_layer_test_site_packages",
+)
+
+# `RegistryTarget`, `ImageOptions`, `loreTarget`, `loreImage` and the image
+# labels (lumesof/OPERATOR_IMAGE_BUILD_DESIGN.md section 5). Standard library
+# only: `//lumecode/actgraph/runtime/v1/graph` depends on it for `ImageOptions`.
+lumesof_py_library(
+    name = "registry_target",
+    srcs = ["registry_target.py"],
+    visibility = ["//visibility:public"],
+)
+
+# Resolves an operator's requirements file (lumesof/OPERATOR_IMAGE_BUILD_DESIGN.md
+# section 4.1). Standard library only: `//lumecode/actgraph/runtime/v1/graph`
+# depends on it.
+lumesof_py_library(
+    name = "requirements_file",
+    srcs = ["requirements_file.py"],
+    visibility = ["//visibility:public"],
+)
+
+# Fetches a base image and resolves an image index to its linux/amd64 manifest.
+lumesof_py_library(
+    name = "base_image",
+    srcs = ["base_image.py"],
+    lumesof_deps = [
+        ":oci_image_writer",
+        "//lumecode/base/python/oci:registry_client",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# `buildOperatorImage` and `compileGraph` (lumesof/OPERATOR_IMAGE_BUILD_DESIGN.md
+# section 4). Linked into `//lumesof:actgraph_lib`, so its `uv` requirement and
+# the registry client's `httpx` are in the wheel.
+lumesof_py_library(
+    name = "operator_image_builder",
+    srcs = ["operator_image_builder.py"],
+    lumesof_deps = [
+        ":base_image",
+        ":dependency_layer",
+        ":oci_image_writer",
+        ":operator_image_spec",
+        ":registry_target",
+        ":requirements_file",
+        ":source_capture",
+        "//lumecode/base/python/oci:registry_client",
+        "//lumecode/actgraph/runtime/v1/graph",
+        "//lumecode/actgraph/runtime/v1/operator",
+        "//lumecode/actgraph/runtime/v1/operator:operator_image_descriptor",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "operator_image_builder_test_requirements",
+    lockfile = "operator_image_builder_test_requirements.lock",
+    requirements = [
+        ":operator_image_builder",
+        "test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "operator_image_builder_test_site_packages",
+    lockfile = "operator_image_builder_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "base_image_test",
+    srcs = ["tests/base_image_test.py"],
+    main = "tests/base_image_test.py",
+    data = ["@distribution_registry_linux_amd64//:registry"],
+    env = {
+        "DISTRIBUTION_REGISTRY_BINARY": "$(rlocationpath @distribution_registry_linux_amd64//:registry)",
+    },
+    lumesof_deps = [
+        ":base_image",
+        ":oci_image_writer",
+        ":registry_fixture",
+        "//lumecode/base/python/oci:registry_client",
+    ],
+    pip_install = ":operator_image_builder_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "compile_graph_test",
+    srcs = ["tests/compile_graph_test.py"],
+    main = "tests/compile_graph_test.py",
+    data = ["@distribution_registry_linux_amd64//:registry"],
+    env = {
+        "DISTRIBUTION_REGISTRY_BINARY": "$(rlocationpath @distribution_registry_linux_amd64//:registry)",
+    },
+    lumesof_deps = [
+        ":base_image",
+        ":operator_image_builder",
+        ":operator_image_spec",
+        ":registry_fixture",
+        ":registry_target",
+        "//lumecode/base/python/oci:registry_client",
+        "//lumecode/actgraph/runtime/v1/graph",
+        "//lumecode/actgraph/runtime/v1/operator",
+        "//lumecode/actgraph/runtime/v1/operator:operator_image_descriptor",
+    ],
+    std_deps = ["//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2"],
+    pip_install = ":operator_image_builder_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "operator_image_builder_test",
+    srcs = ["tests/operator_image_builder_test.py"],
+    main = "tests/operator_image_builder_test.py",
+    lumesof_deps = [
+        ":operator_image_builder",
+        ":registry_target",
+    ],
+    pip_install = ":operator_image_builder_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "registry_target_test",
+    srcs = ["tests/registry_target_test.py"],
+    main = "tests/registry_target_test.py",
+    data = [
+        "//bazel/lore:build_labels",
+        "//bazel/lore:extract_ports",
+        "@distribution_registry_linux_amd64//:registry",
+    ],
+    env = {
+        "BUILD_LABELS_BINARY": "$(rlocationpath //bazel/lore:build_labels)",
+        "DISTRIBUTION_REGISTRY_BINARY": "$(rlocationpath @distribution_registry_linux_amd64//:registry)",
+        "EXTRACT_PORTS_BINARY": "$(rlocationpath //bazel/lore:extract_ports)",
+    },
+    lumesof_deps = [
+        ":base_image",
+        ":operator_image_builder",
+        ":registry_fixture",
+        ":registry_target",
+        "//lumecode/base/python/oci:registry_client",
+        # LORe's own parser of the port labels, so the labels are checked against it.
+        "//lumecode/lumesof/lore/v1/core:operator_port_labels",
+    ],
+    std_deps = ["@rules_python//python/runfiles"],
+    pip_install = ":operator_image_builder_test_site_packages",
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

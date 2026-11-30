@@ -1,0 +1,25 @@
+# PyPI requirements for the graph test lock (`:graph_test_requirements`).
+#
+# Named on the `lumesof_req_lock` and NOT on the `:graph` / `:flow_graph`
+# libraries. A library's `requirements` attribute propagates through every
+# transitive `lumesof_deps` edge, and these libraries are reachable from
+# `//lumesof:actgraph_lib`, so declaring the bound there would rewrite the
+# published SDK wheel's `Requires-Dist`. `//lumesof:wheel_requirements_golden_test`
+# is the check that catches that. The `lumesof_req_lock` is a leaf and inherits
+# to nothing, which is where a test-only bound belongs. This follows
+# `//lumecode/actgraph/runtime/v1/flow_server:tests/test_requirements.txt`.
+#
+# Bounded to the major of the Bazel-provided protobuf runtime, for the reason
+# spelled out in `//lumecode/actgraph/runtime/v1/executor:requirements.txt`.
+# `bazel_dep(name = "protobuf", version = "33.5")` in MODULE.bazel puts
+# google.protobuf 6.33.5 on `sys.path` from `protobuf+/python`, while this lock
+# puts a second, complete `google/protobuf` package into
+# `graph_test_site_packages_site` from the pip wheel. `google` is a namespace
+# package, so which of the two wins `google.protobuf` is decided by `sys.path`
+# order, and the `google._upb._message` extension is always the pip one. Nothing
+# in the transitive requirement set of this lock states the bound -- the only
+# protobuf requirement reachable from `:graph` is the unbounded one in
+# `//lumecode/actgraph/runtime/v1/operator:requirements.txt` -- so it has to be
+# stated here, or the lock floats to protobuf 7 against the 6.x runtime. It
+# floats freely inside 6.x.
+protobuf<7

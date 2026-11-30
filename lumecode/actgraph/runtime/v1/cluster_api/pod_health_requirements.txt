@@ -1,0 +1,2 @@
+# `GET /v1/podhealth` calls the Kubernetes API with httpx (`pod_health.py`).
+httpx

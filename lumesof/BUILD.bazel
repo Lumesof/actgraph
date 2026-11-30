@@ -1,0 +1,471 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_py_wheel",
+    "lumesof_req_lock",
+)
+load(":wheel_version.bzl", "wheel_version_variable")
+
+package(default_visibility = ["//visibility:public"])
+
+lumesof_py_library(
+    name = "actgraph_lib",
+    srcs = [
+        "__init__.py",
+        "actgraph.py",
+        "_actgraph_sdk.py",
+        "pylib.py",
+    ],
+    # `httpx`, the cluster API client's transport: a Requires-Dist of the wheel.
+    requirements = ["requirements.txt"],
+    lumesof_deps = [
+        # `lumesof.pylib.Blob`. The GCS store adds google-cloud-storage to the
+        # wheel; the user approved that on 2026-11-06.
+        "//lumecode/base/python/blob:checkpoint_blob_store",
+        "//lumecode/base/python/gcp:gcs_checkpoint_blob_store",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:client_lib",
+        "//lumecode/actgraph/runtime/v1/graph:graph",
+        # `lumesof.actgraph.Credentials`, the operator credential of identity
+        # design §13. Its only PyPI need is grpclib, which the Config Query
+        # client already puts in the wheel; nothing here verifies a token, so
+        # no `cryptography` enters the SDK through this edge.
+        "//lumecode/actgraph/runtime/v1/identity:credentials",
+        # `lumesof.actgraph.googleCredentials`, a workload connection's Google
+        # credential (SCP design §6.6). Its `google-auth` and `requests` were
+        # already Requires-Dist of the wheel.
+        "//lumecode/actgraph/runtime/v1/identity:connection_credentials",
+        # `compileGraph` and `buildOperatorImage` (OPERATOR_IMAGE_BUILD_DESIGN.md
+        # §4). Adds `uv`, and the shared registry client
+        # `//lumecode/base/python/oci:registry_client` with its `httpx`, to the
+        # wheel. The runner is the entrypoint of every image the SDK builds,
+        # so the wheel must ship it.
+        "//lumecode/actgraph/runtime/v1/image_build:operator_image_builder",
+        # `RegistryTarget`, `ImageOptions`, `loreTarget` and `loreImage` (§5).
+        "//lumecode/actgraph/runtime/v1/image_build:registry_target",
+        "//lumecode/actgraph/runtime/v1/image_build:operator_runner",
+        "//lumecode/actgraph/runtime/v1/operator:operator",
+        "//lumecode/actgraph/runtime/v1/operator:operator_image_descriptor",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_operator_test_driver_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "actgraph_sdk_test",
+    srcs = ["tests/actgraph_sdk_test.py"],
+    main = "tests/actgraph_sdk_test.py",
+    lumesof_deps = [":actgraph_lib"],
+    # The wheel's PyPI closure. `examples_lib` sits above `actgraph_lib`, so
+    # its lock covers every import the SDK makes, which a subprocess test of
+    # the `Test` namespace needs to load the graph driver the way the wheel does.
+    pip_install = ":examples_test_site_packages",
+)
+
+# The SDK against the real cluster API gateway over its UDS: submit, get,
+# list, cancel, inject, the error envelope and the version header. The
+# fixtures are the gateway's own inject integration suite, listed as sources
+# as `cluster_api:jobs_integration_test` lists Flow Server's: a real Flow
+# Server and Security Controller over in-memory PostgreSQL and the real
+# OpNet Manager.
+lumesof_py_test(
+    name = "actgraph_sdk_gateway_test",
+    # Two in-memory PostgreSQL instances: the flow schema's for the module,
+    # and the security schema's for each test method.
+    timeout = "long",
+    srcs = [
+        "tests/actgraph_sdk_gateway_test.py",
+        "//lumecode/actgraph/runtime/v1/cluster_api:tests/test_jobs_integration.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/flow_server_test.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/operator_launch_integration_test.py",
+    ],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":actgraph_lib",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/cluster_api:sdk_version",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_client",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_harness_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+    ],
+    main = "tests/actgraph_sdk_gateway_test.py",
+    pip_install = ":actgraph_sdk_gateway_test_site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "@rules_python//python/runfiles",
+    ],
+    # A whole Flow Server and Security Controller, like the suite it reuses.
+    tags = ["exclusive"],
+)
+
+# The SDK's `capability_token_provider` against a `lumesof`-mode gateway: the
+# fixtures are `cluster_api:capability_routes_test`'s, listed as a source as
+# the gateway test lists the jobs suite. No database: a grpclib Flow Server
+# stand-in, the Security Controller's test JWKS server and a Kubernetes API
+# stand-in, each on a UDS.
+lumesof_py_test(
+    name = "actgraph_sdk_capability_test",
+    srcs = [
+        "tests/actgraph_sdk_capability_test.py",
+        "//lumecode/actgraph/runtime/v1/cluster_api:tests/test_capability_routes.py",
+    ],
+    lumesof_deps = [
+        ":actgraph_lib",
+        "//lumecode/iam/common:token_env_fixture",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/cluster_api:pod_health",
+        "//lumecode/actgraph/security_controller:capability_jwks_test_server",
+    ],
+    main = "tests/actgraph_sdk_capability_test.py",
+    pip_install = ":actgraph_sdk_capability_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# The capability test's lock: the SDK's closure, the gateway's (its CTS client,
+# key cache and verifier bring `cryptography`), the minter and the JWKS server.
+lumesof_req_lock(
+    name = "actgraph_sdk_capability_test_requirements",
+    testonly = True,
+    lockfile = "actgraph_sdk_capability_test_requirements.lock",
+    requirements = [
+        ":actgraph_lib",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/security_controller:capability_jwks_test_server",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "actgraph_sdk_capability_test_site_packages",
+    lockfile = "actgraph_sdk_capability_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The gateway test's lock: the SDK's closure (httpx), the gateway's, and what
+# Flow Server and the Security Controller harness need at run time, named as
+# `cluster_api:jobs_integration_test_requirements` names them; `lumesof_deps`
+# alone contributes nothing to a lock.
+lumesof_req_lock(
+    name = "actgraph_sdk_gateway_test_requirements",
+    lockfile = "actgraph_sdk_gateway_test_requirements.lock",
+    requirements = [
+        ":actgraph_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_client",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "actgraph_sdk_gateway_test_site_packages",
+    lockfile = "actgraph_sdk_gateway_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# `SyncJobClient.async_call` against the real gateway and a real synchronous
+# job, on the gateway's own sync integration suite: a `StandaloneGraphTestDriver`
+# run of the synchronous even-odd graph (in-memory PostgreSQL, Flow Server,
+# braft substrate, sidecars, the real operator classes in process) behind the
+# binary's own app on a UDS.
+lumesof_py_test(
+    name = "actgraph_sdk_invoke_test",
+    # The flow schema's in-memory PostgreSQL, and a full substrate.
+    timeout = "long",
+    srcs = [
+        "tests/actgraph_sdk_invoke_test.py",
+        "//lumecode/actgraph/runtime/v1/cluster_api:tests/test_sync_integration.py",
+    ],
+    data = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        ":actgraph_lib",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/cluster_api:config",
+        "//lumecode/actgraph/runtime/v1/cluster_api:errors",
+        "//lumecode/actgraph/runtime/v1/cluster_api:idempotency",
+        "//lumecode/actgraph/runtime/v1/cluster_api:sync_adapter",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_verifier_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:operator",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/test_utils:in_process_operator_docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    main = "tests/actgraph_sdk_invoke_test.py",
+    pip_install = ":actgraph_sdk_invoke_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+    # A whole Flow Server, substrate and sidecars, like the suite it reuses.
+    tags = ["exclusive"],
+)
+
+# The invoke test's lock: the SDK's closure, the gateway's, and what Flow
+# Server, the graph driver and Config Query need at run time, named as
+# `cluster_api:sync_integration_test_requirements` names them.
+lumesof_req_lock(
+    name = "actgraph_sdk_invoke_test_requirements",
+    lockfile = "actgraph_sdk_invoke_test_requirements.lock",
+    requirements = [
+        ":actgraph_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "actgraph_sdk_invoke_test_site_packages",
+    lockfile = "actgraph_sdk_invoke_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The wheel version. The release publisher builds with
+# `--//lumesof:actgraph_wheel_version=X.Y.Z` (RELEASE_DESIGN.md §9). The flag
+# is required: without it the wheel build fails at analysis time.
+string_flag(
+    name = "actgraph_wheel_version",
+    build_setting_default = "",
+)
+
+wheel_version_variable(
+    name = "_actgraph_wheel_version_variable",
+    setting = ":actgraph_wheel_version",
+    variable = "ACTGRAPH_WHEEL_VERSION",
+    # Analysis fails without the flag, so wildcards must skip it like the wheel.
+    tags = ["manual"],
+)
+
+lumesof_py_library(
+    name = "examples_lib",
+    srcs = [
+        "examples/even_odd.py",
+        "examples/first_app.py",
+    ],
+    lumesof_deps = [
+        ":actgraph_lib",
+        # lumectl's local state database, where the fixed token is read.
+        # Standard library only, so it adds nothing to the wheel's Requires-Dist.
+        "//lumecode/actgraph/local_state",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+    ],
+)
+
+lumesof_req_lock(
+    name = "examples_test_requirements",
+    lockfile = "examples_test_requirements.lock",
+    requirements = [":examples_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "examples_test_site_packages",
+    lockfile = "examples_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "examples_even_odd_test",
+    srcs = ["tests/examples_even_odd_test.py"],
+    main = "tests/examples_even_odd_test.py",
+    lumesof_deps = [
+        ":examples_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    pip_install = ":examples_test_site_packages",
+)
+
+# `bazel run //lumesof:first_app -- <flags>`: the first SDK application of the
+# Getting started guide, run from the repository.
+lumesof_req_lock(
+    name = "first_app_requirements",
+    lockfile = "first_app_requirements.lock",
+    requirements = [":examples_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "first_app_site_packages",
+    lockfile = "first_app_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "first_app",
+    srcs = ["examples/first_app.py"],
+    main = "examples/first_app.py",
+    lumesof_deps = [":examples_lib"],
+    pip_install = ":first_app_site_packages",
+)
+
+lumesof_py_test(
+    name = "examples_first_app_test",
+    srcs = ["tests/examples_first_app_test.py"],
+    main = "tests/examples_first_app_test.py",
+    lumesof_deps = [
+        ":examples_lib",
+        # The test writes the cluster records the app resolves.
+        "//lumecode/actgraph/local_state",
+    ],
+    pip_install = ":examples_test_site_packages",
+)
+
+# What the wheel packages. `examples_lib` imports `actgraph_lib`, so the wheel
+# needs a target above both of them.
+lumesof_py_library(
+    name = "actgraph_wheel_lib",
+    lumesof_deps = [
+        ":examples_lib",
+        ":actgraph_lib",
+    ],
+)
+
+lumesof_py_wheel(
+    name = "actgraph_wheel",
+    dep = ":actgraph_wheel_lib",
+    distribution = "lumesof-actgraph",
+    version = "$(ACTGRAPH_WHEEL_VERSION)",
+    toolchains = [":_actgraph_wheel_version_variable"],
+    package_roots = ["lumesof", "lumecode"],
+    validate_resolve = True,
+    tags = ["manual"],
+)
+
+# Reads the file tree the wheel packages, which needs no version flag.
+lumesof_py_test(
+    name = "wheel_contents_test",
+    srcs = ["tests/wheel_contents_test.py"],
+    main = "tests/wheel_contents_test.py",
+    data = [":_lumesof_actgraph_wheel_internal_wheel_package"],
+    env = {
+        "ACTGRAPH_WHEEL_PACKAGE_FILES": "$(rlocationpaths :_lumesof_actgraph_wheel_internal_wheel_package)",
+    },
+)
+
+# What the published wheel's `Requires-Dist` is allowed to be, pinned byte for
+# byte.
+#
+# `lumesof_py_wheel` generates `_lumesof_actgraph_wheel_internal_wheel_requirements`
+# and feeds it to `py_wheel` as `requires_file`, so this golden is literally the
+# METADATA the wheel ships -- not a re-derivation of it.
+#
+# It exists because the failure it catches is invisible everywhere else. A
+# `requirements` attribute on any library propagates transitively through every
+# `lumesof_deps` edge, so adding one to a library that happens to be reachable
+# from `:actgraph_lib` silently adds a dependency to every install of the SDK.
+# The build succeeds, every test passes, and nothing before publication looks at
+# this list. `executor/local/BUILD.bazel` carries three separate comments
+# begging future authors not to do it; this is the check that makes those
+# comments enforceable.
+#
+# It is deliberately a whole-file diff and not a "docker must be absent" grep:
+# the next unwanted dependency will not be named `docker`, and a golden catches
+# drift from *any* library entering the closure. `_wheel_requirements_impl`
+# emits first-seen order over `sorted()` requirement-file paths, so the order is
+# deterministic and worth pinning too -- a reordering means the closure changed.
+#
+# To update after an intended change: build
+# `//lumesof:_lumesof_actgraph_wheel_internal_wheel_requirements` and copy
+# `bazel-bin/lumesof/_lumesof_actgraph_wheel_internal_wheel_requirements.requirements.txt`
+# over `wheel_requirements.golden.txt`.
+#
+# No `manual` tag, unlike the wheel itself: a golden nobody runs is a comment.
+diff_test(
+    name = "wheel_requirements_golden_test",
+    file1 = "wheel_requirements.golden.txt",
+    file2 = ":_lumesof_actgraph_wheel_internal_wheel_requirements",
+)
+
+# This package's customer-path sources, read by
+# `//lumecode/actgraph/runtime/v1/cluster_api:customer_paths_cluster_api_only_test`:
+# none may reach a cluster except through its cluster API.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(["*.py", "examples/*.py"]),
+    visibility = ["//lumecode/actgraph/runtime/v1/cluster_api:__pkg__"],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock", "actgraph_documentation/**"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

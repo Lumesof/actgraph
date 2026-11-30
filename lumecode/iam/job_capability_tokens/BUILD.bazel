@@ -1,0 +1,111 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# Deliberately declares no `requirements`, and neither
+# `//lumecode/iam/common:*` nor `//lumecode/iam/service_identity_tokens:contract`
+# declares any either, so this target is pure Python all the way down. That is
+# load-bearing: `server_lib` depends on it, the SDK wheel embeds `server_lib`,
+# and `//lumesof:wheel_requirements_golden_test` fails the moment the wheel's
+# `Requires-Dist` gains a package the SDK does not need. Anything added here
+# that needs a wheel belongs in `:minter` or `:verifier`.
+lumesof_py_library(
+    name = "contract",
+    srcs = ["contract.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+)
+
+lumesof_py_library(
+    name = "minter",
+    srcs = ["minter.py"],
+    lumesof_deps = [
+        ":contract",
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "verifier",
+    srcs = ["verifier.py"],
+    lumesof_deps = [
+        ":contract",
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "job_capability_tokens_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "contract_test",
+    srcs = ["tests/test_contract.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":contract",
+        "//lumecode/iam/common:token_contract",
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    main = "tests/test_contract.py",
+    pip_install = ":site_packages",
+)
+
+# `:minter` is linked in for two reasons: the token the child interpreter reads
+# is signed by the real minter, and its `cryptography` wheel has to be on the
+# child's path or the "no crypto was loaded" assertion would pass vacuously.
+lumesof_py_test(
+    name = "contract_purity_test",
+    srcs = ["tests/test_contract_purity.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":contract",
+        ":minter",
+    ],
+    main = "tests/test_contract_purity.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "minter_test",
+    srcs = ["tests/test_minter.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":contract",
+        ":minter",
+    ],
+    main = "tests/test_minter.py",
+    pip_install = ":site_packages",
+)
+
+# The reusable cluster capability (identity design §4.2): the real minter and
+# the real verifier over a real Ed25519 key.
+lumesof_py_test(
+    name = "cluster_capability_test",
+    srcs = ["tests/test_cluster_capability.py"],
+    lumesof_deps = [
+        ":contract",
+        ":minter",
+        ":verifier",
+        "//lumecode/iam/common:token_contract",
+        "//lumecode/iam/common:token_env_fixture",
+    ],
+    main = "tests/test_cluster_capability.py",
+    pip_install = ":site_packages",
+)

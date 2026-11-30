@@ -1,0 +1,82 @@
+load("//bazel/python:rules.bzl", "lumesof_pip_install", "lumesof_py_library", "lumesof_py_test", "lumesof_req_lock")
+
+# ---- Library ----
+lumesof_py_library(
+    name = "pylib",
+    srcs = glob([
+        "*.py",
+        "auth/*.py",
+        "credentials/*.py",
+    ]),
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+# ---- Tests ----
+lumesof_req_lock(
+    name = "pylib_requirements",
+    lockfile = "tests/pylib_requirements.lock",
+    requirements = [
+        ":pylib",
+    ],
+)
+
+lumesof_pip_install(
+    name = "pylib_site_packages",
+    lockfile = "tests/pylib_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "live_db_loader_test",
+    srcs = ["tests/live_db_loader_test.py"],
+    lumesof_deps = [":pylib"],
+    main = "tests/live_db_loader_test.py",
+    pip_install = ":pylib_site_packages",
+)
+
+lumesof_py_test(
+    name = "gcp_provider_integration_test",
+    srcs = ["tests/test_gcp_provider_integration.py"],
+    lumesof_deps = [
+        ":pylib",
+        "//lumecode/base/python/gcp:pylib",
+    ],
+    main = "tests/test_gcp_provider_integration.py",
+    pip_install = ":remote_integration_site_packages",
+    tags = [
+        "integration",
+        "manual",
+    ],
+)
+
+lumesof_py_test(
+    name = "remote_test_db_write_integration_test",
+    srcs = ["tests/test_remote_test_db_write.py"],
+    lumesof_deps = [
+        ":pylib",
+        "//lumecode/base/python/gcp:pylib",
+    ],
+    main = "tests/test_remote_test_db_write.py",
+    pip_install = ":remote_integration_site_packages",
+    tags = [
+        "integration",
+        "manual",
+    ],
+)
+
+lumesof_req_lock(
+    name = "remote_integration_requirements",
+    lockfile = "tests/remote_integration_requirements.lock",
+    requirements = [
+        ":pylib",
+        "//lumecode/base/python/gcp:pylib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "remote_integration_site_packages",
+    lockfile = "tests/remote_integration_requirements.lock",
+    tags = ["manual"],
+)

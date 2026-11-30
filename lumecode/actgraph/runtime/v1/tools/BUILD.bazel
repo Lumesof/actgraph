@@ -1,0 +1,62 @@
+load("//bazel/python:rules.bzl", "lumesof_py_binary", "lumesof_py_library", "lumesof_py_test")
+
+lumesof_py_library(
+    name = "rename_map_reduce_to_scatter_gather_lib",
+    srcs = ["rename_map_reduce_to_scatter_gather.py"],
+)
+
+# Run once by the scatter/gather rename PR; kept so the word list it applied is
+# the one the guard test checks.
+lumesof_py_binary(
+    name = "rename_map_reduce_to_scatter_gather",
+    srcs = ["rename_map_reduce_to_scatter_gather.py"],
+    main = "rename_map_reduce_to_scatter_gather.py",
+    python_version = "PY3",
+)
+
+_SCATTER_GATHER_TERMS_SOURCES = [
+    "//examples/actgraph/scatter_gather:scatter_gather_terms_sources",
+    "//bazel/lore:scatter_gather_terms_sources",
+    "//lumesof:scatter_gather_terms_sources",
+    "//lumecode/test_apps/opnet_reliability_test:scatter_gather_terms_sources",
+    "//lumecode/test_apps/scatter_gather_smoketest:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/cluster_api:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/config_query_server:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/demo:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/executor:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/executor/kubernetes:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/executor/local:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/flow_server:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/graph:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/identity:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/image_build:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/operator:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/opnet:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:scatter_gather_terms_sources",
+    "//lumecode/actgraph/runtime/v1/test_utils:scatter_gather_terms_sources",
+    ":scatter_gather_terms_sources",
+]
+
+# Fails on any term the rename replaced, in the renamed scope, outside the
+# script's word list and the allow-list in the test. A new package in the scope
+# adds its `scatter_gather_terms_sources` filegroup here.
+lumesof_py_test(
+    name = "scatter_gather_terms_guard_test",
+    srcs = ["tests/scatter_gather_terms_guard_test.py"],
+    data = _SCATTER_GATHER_TERMS_SOURCES,
+    lumesof_deps = [":rename_map_reduce_to_scatter_gather_lib"],
+    main = "tests/scatter_gather_terms_guard_test.py",
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+# This package's sources, read by `:scatter_gather_terms_guard_test`.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+)

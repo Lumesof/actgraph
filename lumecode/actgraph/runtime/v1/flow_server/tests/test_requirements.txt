@@ -1,0 +1,38 @@
+# Test-only PyPI requirements for the Flow Server test lock.
+#
+# It is a separate file from `//lumecode/actgraph/runtime/v1/flow_server:requirements.txt`
+# because that one is declared on `server_lib`, and a library's requirements
+# propagate through every transitive `lumesof_deps` edge -- `server_lib` is
+# reachable from `//lumesof:actgraph_lib`, so anything named there lands in the
+# published SDK wheel's `Requires-Dist`. This file is named only on the
+# `lumesof_req_lock`, which is a leaf and inherits to nothing.
+#
+# `docker`: `flow_job_lifecycle_test` and
+# `//lumecode/test_apps/scatter_gather_smoketest:scatter_gather_standalone_driver_test` build
+# a `StandaloneGraphTestDriver`, which constructs the local operator executor and
+# talks to a real Docker daemon. `docker==7.1.0` is already pinned in
+# `flow_server_test_requirements.lock`, but until now nothing in that lock's
+# inputs produced it. Both tests were importing a package the lock had no reason
+# to contain.
+docker
+# Bounded to the major of the Bazel-provided protobuf runtime, for the reason
+# spelled out in `//lumecode/actgraph/runtime/v1/executor:requirements.txt`: the
+# generated *_pb2 modules import the Bazel 6.x pure-Python runtime while the upb
+# extension comes from the pip wheel, and a major skew between the two is fatal
+# at import. Nothing else in this lock's inputs states the bound, so regenerating
+# without it floats protobuf to 7 and every test here dies before its body runs.
+protobuf<7
+
+# Why the checked-in `flow_server_test_requirements.lock` was NOT regenerated in
+# the change that added this file, even though it is the thing that would make
+# the lock match its inputs:
+#
+# regenerating floats roughly thirty pinned packages at once -- cryptography
+# 46->50, grpcio 1.78->1.83, opentelemetry 1.39.1->1.44.0, sqlalchemy, requests,
+# urllib3, certifi and the rest -- because none of them are bounded here either.
+# That is a dependency bump with its own blast radius across every test using
+# this lock, and it is unrelated to the local operator executor. The two entries
+# above make the *next* regeneration correct by construction: it now yields
+# `docker` (which the checked-in lock already pins, but which nothing in its
+# inputs previously produced) and keeps protobuf inside 6.x. Whoever takes that
+# bump should take it on its own.

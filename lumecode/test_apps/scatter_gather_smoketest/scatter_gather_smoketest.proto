@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+// This package is a wire identity, not a path, and keeps its original
+// lumecode.apps spelling even though the file now lives under
+// lumecode/test_apps. DESCRIPTOR.full_name feeds DAG port type URLs and packed
+// Any payloads, and the published operator images (whose registry names are
+// likewise pinned to the lumecode-apps-* spelling) carry the old full names;
+// renaming it would break a no-build launch against last-published images.
+package lumecode.apps.scatter_gather_smoketest;
+
+message NumberPair {
+  int64 m = 1;
+  int64 n = 2;
+}
+
+message LcmResult {
+  NumberPair pair = 1;
+  int64 lcm = 2;
+}
+
+message GcdResult {
+  NumberPair pair = 1;
+  int64 gcd = 2;
+}
+
+message ProductResult {
+  NumberPair pair = 1;
+  int64 lcm = 2;
+  int64 gcd = 3;
+  int64 product = 4;
+  bool identity_holds = 5;
+}

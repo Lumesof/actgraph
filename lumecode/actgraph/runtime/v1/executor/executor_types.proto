@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package lumeflow.runtime.v1.executor;
+
+// Represents the result of a job executed by an Executor.
+message JobResult {
+  string job_id = 1;
+  string status = 2;
+  double started_at = 3;
+  double finished_at = 4;
+  map<string, string> output = 5;
+}

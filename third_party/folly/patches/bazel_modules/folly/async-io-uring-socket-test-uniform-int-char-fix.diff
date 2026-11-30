@@ -1,0 +1,17 @@
+--- folly/io/async/test/AsyncIoUringSocketTest.cpp
++++ folly/io/async/test/AsyncIoUringSocketTest.cpp
+@@ -715,12 +715,12 @@
+   std::random_device r;
+   std::default_random_engine e1(r());
+ 
+-  std::uniform_int_distribution<char> uniform_dist('A', 'Z');
++  std::uniform_int_distribution<int> uniform_dist('A', 'Z');
+ 
+   std::string ret;
+   ret.reserve(n);
+   for (size_t i = 0; i < n; i++) {
+-    ret.push_back(uniform_dist(e1));
++    ret.push_back(static_cast<char>(uniform_dist(e1)));
+   }
+   return ret;
+ }

@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1;
+
+import "google/protobuf/struct.proto";
+
+service ClusterConfigService {
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  rpc BatchGetConfig(BatchGetConfigRequest) returns (BatchGetConfigResponse);
+  rpc ListKeys(ListKeysRequest) returns (ListKeysResponse);
+}
+
+message GetConfigRequest {
+  string key = 1;
+}
+
+message GetConfigResponse {
+  ConfigEntry entry = 1;
+}
+
+message BatchGetConfigRequest {
+  repeated string keys = 1;
+}
+
+message BatchGetConfigResponse {
+  repeated BatchConfigResult results = 1;
+}
+
+message ListKeysRequest {}
+
+message ListKeysResponse {
+  repeated ConfigKeyMetadata keys = 1;
+}
+
+message ConfigEntry {
+  string key = 1;
+  google.protobuf.Value value = 2;
+  ConfigKeyMetadata metadata = 3;
+}
+
+message BatchConfigResult {
+  string key = 1;
+  ConfigEntry entry = 2;
+  bool found = 3;
+}
+
+message ConfigKeyMetadata {
+  string key = 1;
+  string description = 2;
+  string owner_component = 3;
+  string value_type = 4;
+  string visibility = 5;
+  bool deprecated = 6;
+  string deprecation_message = 7;
+}

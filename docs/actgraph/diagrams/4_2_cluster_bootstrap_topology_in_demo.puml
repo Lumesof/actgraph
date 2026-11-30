@@ -1,0 +1,37 @@
+@startuml
+skinparam componentStyle rectangle
+left to right direction
+
+actor "Client\n(SDK, lumectl)" as Client
+
+node "Control namespace:\nactgraph" as NS {
+  package "Cluster API gateway" {
+    component "cluster-api\n(ClusterIP :80, reached by port-forward)" as Gateway
+    component "cluster-api-origin\n(LoadBalancer :443, public clusters only)" as Origin
+  }
+
+  package "Cluster-Internal Services (ClusterIP)" {
+    component "Flow Server\n(flow-server)\n:50070" as Flow
+    component "OpNet Server\n(opnet-server)\n:50052" as OpNet
+    component "Config Query Server\n(config-query-server)\n:50074" as Config
+    component "Executor Controller\n(executor-control)\n:50071" as ExecInternal
+    component "OpNet Substrate manager\n(opnet-substrate-manager)\n:50061" as SubMgr
+    component "OpNet Substrate node\n(opnet-substrate-node, opnet-substrate-replicaN)\n:50062" as SubNode
+    database "Flow DB\n(flow-db-rw)\n:5432" as FlowDb
+  }
+}
+
+node "Operator namespace:\nactgraph-operators" as OpNS {
+  component "Deployment lf-op-<jobId8>-<execId8>\nPod adds a ReplicaSet hash + suffix\ncontainers: operator, opnet-sidecar" as OperatorPod
+}
+
+Client --> Gateway : jobs, invoke, inject
+Client --> Origin : through the edge
+Gateway --> Flow
+Gateway --> OpNet
+Gateway --> SubNode
+Gateway --> Config
+ExecInternal --> OperatorPod : creates per job
+OperatorPod --> OpNet
+OperatorPod --> SubNode
+@enduml

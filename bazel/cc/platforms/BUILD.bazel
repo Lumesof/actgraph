@@ -1,0 +1,15 @@
+# //bazel/toolchains/platforms/BUILD.bazel
+
+# Define your custom execution platform
+platform(
+    name = "linux_x86_64_lumesof_v1_0",
+    # constraint_values describe the properties of this platform
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64", 
+    ],
+    exec_properties = {},
+    visibility = ["//bazel/toolchains:__pkg__"]
+)
+
+# You would define other platforms here as needed (e.g., for different OS versions, architectures)

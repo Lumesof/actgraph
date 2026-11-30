@@ -1,0 +1,25 @@
+load("//bazel/python:rules.bzl",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+lumesof_py_library(
+    name = "pylib",
+    srcs = glob(["*.py"]),
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "lumesof_logging_test",
+    srcs = [
+        "tests/lumesof_logging_test.py",
+    ],
+    lumesof_deps = [
+        ":pylib",
+    ],
+    main = "tests/lumesof_logging_test.py",
+    python_version = "PY3",
+)

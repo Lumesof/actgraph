@@ -1,0 +1,17 @@
+--- folly/debugging/exception_tracer/test/SmartExceptionTracerTest.cpp
++++ folly/debugging/exception_tracer/test/SmartExceptionTracerTest.cpp
+@@ -19,7 +19,7 @@
+ #include <folly/debugging/exception_tracer/SmartExceptionTracer.h>
+ #include <folly/portability/GTest.h>
+ 
+-#if FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF
++#if FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF && defined(__GLIBCXX__)
+ 
+ using namespace folly::exception_tracer;
+ 
+@@ -143,4 +143,4 @@
+   }
+ }
+ 
+-#endif // FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF
++#endif // FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF && defined(__GLIBCXX__)

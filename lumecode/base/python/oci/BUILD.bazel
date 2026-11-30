@@ -1,0 +1,69 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+# The async OCI registry client and its sync wrapper
+# (lumesof/OPERATOR_IMAGE_BUILD_DESIGN.md section 6.1). It imports httpx, so
+# it declares its own requirements: a binary that links it needs httpx in its lock.
+lumesof_py_library(
+    name = "registry_client",
+    srcs = ["registry_client.py"],
+    lumesof_deps = ["//lumecode/base/python/chunking:chunker"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "requirements",
+    lockfile = "requirements.lock",
+    requirements = [":registry_client"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "requirements.lock",
+    tags = ["manual"],
+)
+
+# Test support: runs the real `distribution` registry binary as a process. Test
+# targets carry the binary in `data` and name it in DISTRIBUTION_REGISTRY_BINARY.
+lumesof_py_library(
+    name = "registry_process",
+    testonly = True,
+    srcs = ["testing/registry_process.py"],
+    std_deps = ["@rules_python//python/runfiles"],
+    visibility = [
+        "//lumecode/actgraph/runtime/v1/image_build:__pkg__",
+    ],
+)
+
+lumesof_py_test(
+    name = "registry_client_test",
+    srcs = ["tests/registry_client_test.py"],
+    main = "tests/registry_client_test.py",
+    lumesof_deps = [
+        ":registry_client",
+        "//lumecode/base/python/chunking:chunker",
+    ],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "registry_client_distribution_test",
+    srcs = ["tests/registry_client_distribution_test.py"],
+    main = "tests/registry_client_distribution_test.py",
+    data = ["@distribution_registry_linux_amd64//:registry"],
+    env = {
+        "DISTRIBUTION_REGISTRY_BINARY": "$(rlocationpath @distribution_registry_linux_amd64//:registry)",
+    },
+    lumesof_deps = [
+        ":registry_client",
+        ":registry_process",
+    ],
+    pip_install = ":site_packages",
+)

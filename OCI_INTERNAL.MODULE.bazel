@@ -1,0 +1,14 @@
+oci_internal = use_extension("@rules_oci//oci:extensions.bzl", "oci")
+
+oci_internal.pull(
+    name = "otelcol_google_base",
+    image = "us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google",
+    platforms = ["linux/amd64"],
+    tag = "0.138.0",
+)
+
+use_repo(
+    oci_internal,
+    "otelcol_google_base",
+    "otelcol_google_base_linux_amd64",
+)

@@ -1,0 +1,20 @@
+# This file makes the patch files in this directory available as Bazel targets.
+exports_files([
+    "async-io-uring-socket-test-uniform-int-char-fix.diff",
+    "exception-counter-test-glibcxx-guard.diff",
+    "exception-tracer-benchmark-glibcxx-guard.diff",
+    "exception-tracer-test-glibcxx-guard.diff",
+    "f14-small-overheads-link-libm.diff",
+    "heterogeneous-access-test-char-traits-linux-guard.diff",
+    "hash-maps-bench-linux-guard.diff",
+    "libcxx-ext-random-guard.diff",
+    "module-no-jemalloc-dep.diff",
+    "no-folly-use-jemalloc-config-define.diff",
+    "portability-malloc-no-jemalloc-dep.diff",
+    "random-benchmark-ext-random-guard.diff",
+    "random-test-ext-random-guard.diff",
+    "shared-mutex-test-alignas-struct-fix.diff",
+    "smart-exception-tracer-test-glibcxx-guard.diff",
+    "thread-local-benchmark-no-jthread.diff",
+    "uninitialized-memory-hacks-test-char-traits-linux-guard.diff",
+])

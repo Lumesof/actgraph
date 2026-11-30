@@ -1,0 +1,9 @@
+# Malformed at the *bundle* level, which is what `loadManifestBundle` parses.
+# The registry payload is a block scalar, so a broken payload leaves the bundle
+# itself perfectly valid YAML -- the break has to be in the document structure.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-config-export-registry
+ data:
+  registry.yaml: "unreachable"

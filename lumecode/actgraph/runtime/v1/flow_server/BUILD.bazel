@@ -1,0 +1,954 @@
+# BUILD targets for the lumeflow server interfaces.
+
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load(
+    "@rules_proto_grpc_python//:defs.bzl",
+    "python_grpclib_library",
+    "python_proto_library",
+)
+load(
+    "//bazel/pkg:rules.bzl",
+    "lumesof_app_image",
+    "lumesof_oci_image",
+    "lumesof_oci_image_publish",
+)
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "flow_server_proto",
+    srcs = ["flow_server.proto"],
+    # No `:dag_proto`: `SubmitJobRequest` carries the DAG as the serialized
+    # bytes the capability token is bound to, not as a parsed `Dag`, so this
+    # file no longer imports `dag.proto`. Callers that need the message depend
+    # on `:dag_py_pb2` directly, which every one of them already did.
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+python_grpclib_library(
+    name = "flow_server_grpc",
+    legacy_create_init = False,
+    protos = [":flow_server_proto"],
+)
+
+proto_library(
+    name = "dag_proto",
+    srcs = ["dag.proto"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_proto",
+    ],
+)
+
+python_proto_library(
+    name = "dag_py_pb2",
+    legacy_create_init = False,
+    protos = [
+        ":dag_proto",
+        "//lumecode/base/proto/utils:time_spec_proto",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_proto",
+    ],
+)
+
+lumesof_py_library(
+    name = "dag_kv_stores",
+    srcs = ["dag_kv_stores.py"],
+    lumesof_deps = ["//lumecode/actgraph/runtime/v1/opnet:kv_store_names"],
+    std_deps = [
+        ":dag_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "identity_resolution",
+    srcs = ["identity_resolution.py"],
+    lumesof_deps = [
+        # The service principal grammar of identity design §3, imported rather
+        # than restated: a graph must not be accepted with a principal form the
+        # token verifier would reject. `:contract` is pure standard library --
+        # `cryptography` sits on the sibling minter/verifier targets, not on it
+        # -- so it contributes nothing to any lock that reaches this target.
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    std_deps = [
+        ":dag_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "flow_server_client_lib",
+    srcs = ["flow_server_client.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+    ],
+    std_deps = [
+        ":flow_server_grpc",
+    ],
+)
+
+# Pure standard library, deliberately its own target: `server_lib` needs the
+# owner-to-subject mapping to refuse a token minted for another user, and so
+# does the submit path in `:capability_token_source`. Taking it from there
+# would put the submitter's side of the CLI -- the config directory it reads
+# the cluster's fixed token from, and everything that target grows -- inside
+# `server_lib`, which is embedded in the SDK wheel. One pure module both
+# import instead.
+lumesof_py_library(
+    name = "owner_subject",
+    srcs = ["owner_subject.py"],
+)
+
+lumesof_py_library(
+    name = "capability_token_source",
+    srcs = ["capability_token_source.py"],
+    lumesof_deps = [
+        ":owner_subject",
+        # The submission hash a pre-minted token is bound to, and the
+        # unverified read of its `submission_hash`. Both live in `:contract`,
+        # which is pure Python, so they are imported at module scope: every
+        # submission computes the hash whichever source the token comes from,
+        # and neither check accepts a token on its own -- the Security
+        # Controller is what verifies. `:verifier` is deliberately not a
+        # dependency here, and neither is `:minter`: nothing is signed on this
+        # path any more, so `cryptography` is not in it.
+        "//lumecode/iam/job_capability_tokens:contract",
+        # lumectl's local state database, where a `fake`-mode cluster's fixed
+        # capability token is stored on the submitting machine. Pure standard
+        # library, imported inside the `fake` branch.
+        "//lumecode/actgraph/local_state",
+    ],
+)
+
+lumesof_py_library(
+    name = "security_controller_client",
+    srcs = ["security_controller_client.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+        # The bearer these four RPCs carry. Flow Server uses the operator
+        # library of identity design §13 rather than a private copy of it.
+        "//lumecode/actgraph/runtime/v1/identity:credentials",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+    ],
+)
+
+lumesof_py_library(
+    name = "server_lib",
+    srcs = [
+        "flow_server.py",
+        "kubernetes_launch.py",
+    ],
+    lumesof_deps = [
+        ":dag_kv_stores",
+        ":identity_resolution",
+        # The owner-to-subject mapping the submit path refuses on. Pure
+        # standard library, and separate from `:capability_token_source` for
+        # exactly the reason spelled out below about `cryptography`.
+        ":owner_subject",
+        ":security_controller_client",
+        # The submission-hash contract and the untrusted claim reader: the
+        # submit path compares the token's submission hash and subject to the
+        # request before it asks for admission, and both halves of that
+        # comparison have to come from the library that defines the claims. `:contract` only -- it declares no
+        # PyPI requirements, and the SDK wheel embeds `server_lib`, so a
+        # `:verifier` edge here would put `cryptography` in the wheel's
+        # `Requires-Dist` for a check that verifies nothing. Flow Server never
+        # verifies a capability token; the Security Controller does.
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/graph:flow_graph",
+        "//lumecode/actgraph/runtime/v1/operator:init_args",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        # Identity values and the image-pull reason set are imported rather than
+        # restated: a workload built from a local copy of the UDS target or the
+        # container names would be rendered into an object the status mapper
+        # cannot recognize, and both sides would still pass their own tests.
+        # Both targets are pure Python and contribute nothing to the lock.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:workload_status_lib",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        ":dag_py_pb2",
+        ":flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/config_query_server:config_query_server_py_grpc",
+        "//lumecode/actgraph/runtime/v1/config_query_server:config_query_server_py_pb2",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# --------------------------------------------------------------------------------------
+# Packaging
+# --------------------------------------------------------------------------------------
+
+lumesof_req_lock(
+    name = "flow_server_requirements",
+    lockfile = "flow_server_requirements.lock",
+    requirements = [
+        ":server_lib",
+        # `flow_submit_job_cli` shares this lock and its whole token-selection
+        # path lives in this target. Listing it in `lumesof_deps` links the
+        # code in and contributes nothing to the lock, so a requirement of it
+        # that is missing here builds, tests green, and dies at the first
+        # submit on ModuleNotFoundError. It declares none today -- nothing is
+        # signed on this path any more, so `cryptography` is not in it -- and
+        # it is listed so that stays true by construction.
+        ":capability_token_source",
+        "//lumecode/base/python/net:pylib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "flow_server_site_packages",
+    lockfile = "flow_server_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "flow_server_bin",
+    srcs = ["flow_server_main.py"],
+    lumesof_deps = [
+        ":security_controller_client",
+        ":server_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:client_lib",
+    ],
+    main = "flow_server_main.py",
+    pip_install = ":flow_server_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/config_query_server:config_query_server_py_grpc",
+        "//lumecode/actgraph/runtime/v1/config_query_server:config_query_server_py_pb2",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+    ],
+)
+
+# Its own lock rather than Flow Server's: it links the cluster package (through
+# the Security Controller's workload library), which carries the cluster shape
+# loader's PyYAML and jsonschema (CLUSTER_SHAPES_DESIGN.md section 4.3).
+lumesof_req_lock(
+    name = "flow_submit_job_cli_test_requirements",
+    lockfile = "tests/flow_submit_job_cli_test_requirements.lock",
+    requirements = [
+        ":server_lib",
+        ":capability_token_source",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        # The protobuf major bound: the Bazel tree's protobuf runtime is 6.x.
+        "//lumecode/actgraph/cluster:protobuf_bound_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "flow_submit_job_cli_test_site_packages",
+    lockfile = "tests/flow_submit_job_cli_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "flow_submit_job_cli_test",
+    srcs = [
+        "flow_submit_job_cli.py",
+        "tests/flow_submit_job_cli_test.py",
+    ],
+    lumesof_deps = [
+        ":capability_token_source",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        "//lumecode/base/python/net:pylib",
+    ],
+    main = "tests/flow_submit_job_cli_test.py",
+    pip_install = ":flow_submit_job_cli_test_site_packages",
+    std_deps = [
+        ":dag_py_pb2",
+        ":flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/graph:flow_graph",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "flow_submit_job_cli",
+    srcs = ["flow_submit_job_cli.py"],
+    lumesof_deps = [
+        ":capability_token_source",
+        "//lumecode/base/python/net:pylib",
+    ],
+    main = "flow_submit_job_cli.py",
+    pip_install = ":flow_server_site_packages",
+    std_deps = [
+        ":dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/graph:flow_graph",
+        ":flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "flow_seed_cluster_cli",
+    srcs = ["flow_seed_cluster_cli.py"],
+    main = "flow_seed_cluster_cli.py",
+    pip_install = ":flow_server_site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+    ],
+)
+
+lumesof_app_image(
+    name = "flow_seed_cluster_cli_app_image",
+    binary = ":flow_seed_cluster_cli",
+)
+
+lumesof_app_image(
+    name = "flow_submit_job_cli_app_image",
+    binary = ":flow_submit_job_cli",
+)
+
+lumesof_app_image(
+    name = "flow_server_app_image",
+    binary = ":flow_server_bin",
+)
+
+lumesof_oci_image(
+    name = "flow_server_oci_image",
+    binary = ":flow_server_bin",
+)
+
+lumesof_oci_image_publish(
+    name = "flow_server_oci_publish",
+    image = ":flow_server_oci_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-flow_server-flow_server_oci_image",
+)
+
+# --------------------------------------------------------------------------------------
+# Tests
+# - Tests are declared in this parent BUILD, even if sources live under tests/.
+# - Each test gets its own lock + pip_install for hermetic site-packages.
+# --------------------------------------------------------------------------------------
+
+lumesof_py_test(
+    name = "flow_server_test",
+    timeout = "eternal",
+    srcs = ["tests/flow_server_test.py"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        # The Kubernetes launch tests serve a real ClusterConfigService over the
+        # cluster-controlled settings rather than patching the config reader, so
+        # the GetConfig round trip and its NOT_FOUND handling are the ones
+        # production takes.
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        # The pool label and taint effect the launched workload is asserted
+        # against, named from the one module both sides read them from.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        ":flow_server_client_lib",
+        ":server_lib",
+    ],
+    main = "tests/flow_server_test.py",
+    pip_install = ":flow_server_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "flow_server_client_test",
+    srcs = ["tests/flow_server_client_test.py"],
+    lumesof_deps = [
+        ":flow_server_client_lib",
+    ],
+    main = "tests/flow_server_client_test.py",
+    pip_install = ":flow_server_test_site_packages",
+    std_deps = [
+        ":dag_py_pb2",
+        ":flow_server_grpc",
+    ],
+)
+
+lumesof_py_test(
+    name = "operator_launch_integration_test",
+    timeout = "long",
+    srcs = [
+        "tests/flow_server_test.py",
+        "tests/operator_launch_integration_test.py",
+    ],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        # The Kubernetes launch tests serve a real ClusterConfigService over the
+        # cluster-controlled settings rather than patching the config reader, so
+        # the GetConfig round trip and its NOT_FOUND handling are the ones
+        # production takes.
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        ":flow_server_client_lib",
+        ":server_lib",
+    ],
+    main = "tests/operator_launch_integration_test.py",
+    pip_install = ":flow_server_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+# Its own lock, over everything the test links: `cluster_manifest_builder_lib`
+# carries the cluster shape loader, whose PyYAML and jsonschema the Kubernetes
+# executor's lock does not pin (CLUSTER_SHAPES_DESIGN.md section 4.3).
+lumesof_req_lock(
+    name = "kubernetes_launch_test_requirements",
+    lockfile = "tests/kubernetes_launch_test_requirements.lock",
+    requirements = [
+        ":identity_resolution",
+        ":server_lib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        # The protobuf major bound: the Bazel tree's protobuf runtime is 6.x.
+        "//lumecode/actgraph/cluster:protobuf_bound_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "kubernetes_launch_test_site_packages",
+    lockfile = "tests/kubernetes_launch_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "kubernetes_launch_test",
+    srcs = ["tests/kubernetes_launch_test.py"],
+    lumesof_deps = [
+        ":identity_resolution",
+        ":server_lib",
+        "//lumecode/base/python/net:pylib",
+        # The per-provider placement values the deploy renders, so the
+        # provider render tests are driven by them rather than by literals.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+    ],
+    main = "tests/kubernetes_launch_test.py",
+    pip_install = ":kubernetes_launch_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+lumesof_py_test(
+    name = "job_admission_integration_test",
+    # Two in-memory PostgreSQL instances per test method -- the flow schema for
+    # Flow Server and the security schema for the Security Controller. `long`
+    # rather than `eternal`: `load_tests` in the test module runs this file's
+    # own tests and not the inherited base suite, which took the target from
+    # 177 test methods and three minutes down to twelve and under a minute, and
+    # an eternal timeout on a target that size hides a hang instead of failing
+    # it.
+    timeout = "long",
+    srcs = [
+        "tests/flow_server_test.py",
+        "tests/job_admission_integration_test.py",
+        # The OpNet client that answers node statuses, reused rather than
+        # copied: a launch only reaches readiness when something reports a
+        # running node, and a second copy of that would be a second thing to
+        # keep in step with the substrate.
+        "tests/operator_launch_integration_test.py",
+        "tests/security_controller_harness.py",
+    ],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":security_controller_client",
+        ":identity_resolution",
+        ":owner_subject",
+        ":flow_server_client_lib",
+        ":server_lib",
+        # The submit path itself: the fixed-token case drives
+        # `resolveCapabilityToken` rather than a copy of what it does, so the
+        # token that reaches admission is the one `lumectl` would have sent.
+        ":capability_token_source",
+        # Seeds the fixed token the way a `fake`-mode deploy records it.
+        "//lumecode/actgraph/local_state",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        # The real Kubernetes backend, so the placement Flow Server sends is
+        # asserted against the Deployment it actually produces.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+        # The real Security Controller behind the harness.
+        "//lumecode/actgraph/security_controller:custody_lib",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/security_controller:flow_server_identity_lib",
+        "//lumecode/actgraph/security_controller:health_report_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        # The tests script LORe's side of `FetchJobArtifact` with its `FetchResult`.
+        "//lumecode/actgraph/security_controller:job_artifact_fetch_lib",
+        # The harness discovers the capability keys the way the binary does
+        # (Security Controller design section 8.6): the real CTS client, key
+        # cache and verifier against a JWKS endpoint on a Unix socket.
+        "//lumecode/actgraph/security_controller:capability_jwks_test_server",
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        # The Service Identity Manager the harness enrols that Controller
+        # against.
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+    ],
+    main = "tests/job_admission_integration_test.py",
+    pip_install = ":job_admission_integration_test_site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_req_lock(
+    name = "job_admission_integration_test_requirements",
+    lockfile = "tests/job_admission_integration_test_requirements.lock",
+    requirements = [
+        ":server_lib",
+        ":capability_token_source",
+        ":security_controller_client",
+        # The Security Controller's own runtime needs -- `cryptography` for the
+        # real keys and CSRs, `asyncpg` for the security schema's in-memory
+        # PostgreSQL, the Kubernetes client for the real deployment builder.
+        "//lumecode/actgraph/security_controller:workload_lib",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        "//lumecode/base/python/net:pylib",
+        # The Service Identity Manager API fixture the harness enrols against.
+        # Named here as well as in `lumesof_deps` because `lumesof_deps` links
+        # the library in and contributes nothing to the lock: the API package's
+        # shared `requirements.txt` carries `httpx`, so without this line the
+        # test target declares a library whose PyPI requirements the lock never
+        # pins.
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "tests/job_admission_integration_test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "job_admission_integration_test_site_packages",
+    lockfile = "tests/job_admission_integration_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The real Security Controller on a UNIX socket, as a library rather than a
+# source file listed by each consumer. It started as Flow Server's own fixture;
+# `//lumecode/actgraph/runtime/v1/identity:credentials_test` now drives the same
+# server through the public `Credentials`, and a third copy of four hundred
+# lines of bootstrapping is a third thing to keep correct.
+lumesof_py_library(
+    name = "security_controller_harness_lib",
+    # A test fixture, and it links the Security Controller's testonly CTS JWKS
+    # test server.
+    testonly = True,
+    srcs = ["tests/security_controller_harness.py"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        # The owner-to-subject mapping the harness mints with, so its tokens
+        # carry the `sub` Flow Server refuses on.
+        ":owner_subject",
+        "//lumecode/actgraph/security_controller:custody_lib",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/security_controller:flow_server_identity_lib",
+        "//lumecode/actgraph/security_controller:health_report_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        # `_ScriptedJobArtifactFetcher` answers with the real `FetchResult`.
+        "//lumecode/actgraph/security_controller:job_artifact_fetch_lib",
+        # The harness discovers the capability keys the way the binary does
+        # (Security Controller design section 8.6): the real CTS client, key
+        # cache and verifier against a JWKS endpoint on a Unix socket.
+        "//lumecode/actgraph/security_controller:capability_jwks_test_server",
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+    ],
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+lumesof_py_test(
+    name = "security_controller_client_test",
+    # Each test method bootstraps its own in-memory PostgreSQL for the security
+    # schema, so the suite runs well past the default "medium" budget.
+    timeout = "eternal",
+    srcs = [
+        "tests/security_controller_client_test.py",
+        "tests/security_controller_harness.py",
+    ],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":security_controller_client",
+        # The harness mints capability tokens whose `sub` is the owner Flow
+        # Server refuses on, through the one definition of that mapping.
+        ":owner_subject",
+        # The real Security Controller, not a stand-in for it: this test drives
+        # the same service the deployed Flow Server dials.
+        "//lumecode/actgraph/security_controller:custody_lib",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/security_controller:flow_server_identity_lib",
+        "//lumecode/actgraph/security_controller:health_report_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        # The tests script LORe's side of `FetchJobArtifact` with its `FetchResult`.
+        "//lumecode/actgraph/security_controller:job_artifact_fetch_lib",
+        # The harness discovers the capability keys the way the binary does
+        # (Security Controller design section 8.6): the real CTS client, key
+        # cache and verifier against a JWKS endpoint on a Unix socket.
+        "//lumecode/actgraph/security_controller:capability_jwks_test_server",
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        # The Service Identity Manager the harness enrols that Controller
+        # against.
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+    ],
+    main = "tests/security_controller_client_test.py",
+    pip_install = "//lumecode/actgraph/security_controller:site_packages",
+    std_deps = [
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "dag_kv_stores_test",
+    srcs = ["tests/dag_kv_stores_test.py"],
+    lumesof_deps = [":dag_kv_stores"],
+    main = "tests/dag_kv_stores_test.py",
+    std_deps = [
+        ":dag_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "identity_resolution_test",
+    srcs = ["tests/identity_resolution_test.py"],
+    lumesof_deps = [
+        ":identity_resolution",
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    main = "tests/identity_resolution_test.py",
+    std_deps = [
+        ":dag_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "dag_proto_test",
+    srcs = ["tests/dag_proto_test.py"],
+    main = "tests/dag_proto_test.py",
+    std_deps = [
+        ":dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "flow_server_main_test",
+    srcs = [
+        "flow_server_main.py",
+        "tests/flow_server_main_test.py",
+    ],
+    lumesof_deps = [
+        ":server_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:client_lib",
+    ],
+    main = "tests/flow_server_main_test.py",
+    pip_install = ":flow_server_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+    ],
+)
+
+lumesof_py_test(
+    name = "flow_job_lifecycle_test",
+    # Eternal, not long: each image load and push gets 600 s, and together
+    # they can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+    srcs = ["tests/flow_job_lifecycle_test.py"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        # The driver launches this binary as a native subprocess, exactly as a
+        # Pod runs it as a native sidecar container.
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_async_evaluator_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_async_sorter_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_verifier_operator_test_load",
+    ],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_lib",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+        ":server_lib",
+    ],
+    main = "tests/flow_job_lifecycle_test.py",
+    pip_install = ":flow_server_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_status_collector_py_grpc",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_status_collector_py_pb2",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "@rules_python//python/runfiles",
+    ],
+    # This test owns a complete local Flow/OpNet/operator environment and
+    # becomes unreliable when another full-cluster test competes with it.
+    # `docker` because it runs its operators as containers on the host daemon:
+    # the tag is what lets a machine without one exclude it by name rather than
+    # by discovering the failure. `memory_heavy` because a CI run that includes
+    # it needs a machine to itself: `bazel-ci-plan` sends it to the heavy
+    # `bazel-ci` variant (CI_COORDINATOR_DESIGN.md section 4).
+    tags = [
+        "docker",
+        "exclusive",
+        "memory_heavy",
+    ],
+)
+
+lumesof_req_lock(
+    name = "flow_server_test_requirements",
+    lockfile = "tests/flow_server_test_requirements.lock",
+    requirements = [
+        ":server_lib",
+        ":capability_token_source",
+        # Named here rather than on a library: see the header of the file. The
+        # tests that build a `StandaloneGraphTestDriver` import `docker`, and
+        # declaring it on any library in `server_lib`'s dependency closure would
+        # put it in the published SDK wheel's metadata.
+        "tests/test_requirements.txt",
+    ],
+)
+
+lumesof_pip_install(
+    name = "flow_server_test_site_packages",
+    lockfile = "tests/flow_server_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "node_pool_integration_test",
+    # Two in-memory PostgreSQL instances -- the flow schema for Flow Server and
+    # the security schema for the Security Controller, one per test method.
+    timeout = "long",
+    srcs = [
+        "tests/node_pool_integration_test.py",
+        "tests/security_controller_harness.py",
+    ],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":server_lib",
+        ":capability_token_source",
+        ":owner_subject",
+        ":security_controller_client",
+        ":identity_resolution",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+        # The real Deployment builder, so provider placement is asserted on the
+        # Pod Executor Control would create.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        # The real Security Controller behind the harness, so the placement
+        # asserted on is the one an admitted job actually produces.
+        "//lumecode/actgraph/security_controller:custody_lib",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/security_controller:flow_server_identity_lib",
+        "//lumecode/actgraph/security_controller:health_report_lib",
+        # The Service Identity Manager the harness enrols that Controller
+        # against.
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        # The harness discovers the capability keys the way the binary does
+        # (Security Controller design section 8.6): the real CTS client, key
+        # cache and verifier against a JWKS endpoint on a Unix socket.
+        "//lumecode/actgraph/security_controller:capability_jwks_test_server",
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+    ],
+    main = "tests/node_pool_integration_test.py",
+    # Shares the job admission test's lock rather than declaring a second copy
+    # of it: the two tests stand up the same Security Controller behind the same
+    # flow schema and so need exactly the same wheels.
+    pip_install = ":job_admission_integration_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "legacy_operator_placement_test",
+    timeout = "long",
+    srcs = [
+        "tests/flow_server_test.py",
+        "tests/legacy_operator_placement_test.py",
+        "tests/operator_launch_integration_test.py",
+    ],
+    lumesof_deps = [
+        ":flow_server_client_lib",
+        ":server_lib",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        # The operator namespace and the operator ServiceAccount, named from the
+        # one module the flow server, the executor and the cluster manifest
+        # builder all read them from.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+    ],
+    main = "tests/legacy_operator_placement_test.py",
+    pip_install = ":flow_server_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "init_args_integration_test",
+    srcs = ["tests/init_args_integration_test.py"],
+    lumesof_deps = [
+        ":server_lib",
+        "//lumecode/actgraph/runtime/v1/graph:flow_graph",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_lib",
+    ],
+    main = "tests/init_args_integration_test.py",
+    pip_install = ":flow_server_test_site_packages",
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

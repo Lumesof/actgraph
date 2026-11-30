@@ -1,0 +1,5 @@
+# `core/cluster_api_client.py` builds the `httpx` client the SDK's `Client`
+# sends with when the cluster API URL is a Unix socket. The SDK
+# (`//lumesof:actgraph_lib`) requires it too; named here because lumectl
+# imports it itself.
+httpx

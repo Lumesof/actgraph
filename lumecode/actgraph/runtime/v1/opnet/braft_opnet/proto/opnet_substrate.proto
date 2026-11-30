@@ -1,0 +1,798 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1.opnet.braft_opnet.substrate;
+
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/multi_queue_common.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/multi_queue_command.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/multi_queue_result.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/queue_common.proto";
+
+enum OpNetSubstrateResultCode {
+  OPNET_SUBSTRATE_RESULT_CODE_UNSPECIFIED = 0;
+  OPNET_SUBSTRATE_RESULT_CODE_OK = 1;
+  OPNET_SUBSTRATE_RESULT_CODE_INVALID_ARGUMENT = 2;
+  OPNET_SUBSTRATE_RESULT_CODE_NOT_FOUND = 3;
+  OPNET_SUBSTRATE_RESULT_CODE_ALREADY_EXISTS = 4;
+  OPNET_SUBSTRATE_RESULT_CODE_FAILED_PRECONDITION = 5;
+  OPNET_SUBSTRATE_RESULT_CODE_UNAVAILABLE = 6;
+  OPNET_SUBSTRATE_RESULT_CODE_INTERNAL = 7;
+  OPNET_SUBSTRATE_RESULT_CODE_RESOURCE_EXHAUSTED = 8;
+  OPNET_SUBSTRATE_RESULT_CODE_DEADLINE_EXCEEDED = 9;
+  // Substrate design §8, §16: a bind without the node's bind token.
+  OPNET_SUBSTRATE_RESULT_CODE_PERMISSION_DENIED = 10;
+}
+
+enum OpNetSubstrateValidationErrorCode {
+  OPNET_SUBSTRATE_VALIDATION_ERROR_CODE_UNSPECIFIED = 0;
+  OPNET_SUBSTRATE_VALIDATION_ERROR_CODE_SUBPORT_MISMATCH = 1;
+  OPNET_SUBSTRATE_VALIDATION_ERROR_CODE_SCATTERER_OR_GATHERER_BINDING_MISSING = 2;
+  OPNET_SUBSTRATE_VALIDATION_ERROR_CODE_INVALID_GATHERER_CHILD_TICKET = 3;
+}
+
+message OpNetSubstrateResult {
+  OpNetSubstrateResultCode code = 1;
+  string message = 2;
+  string leader_target = 3;
+  OpNetSubstrateValidationErrorCode validation_error_code = 4;
+}
+
+message RedirectMessage {
+  string target = 1;
+}
+
+// Every read is linearizable (substrate design §7); UNSPECIFIED means
+// LINEARIZABLE. LOCAL reads were removed: a replica answers no read from state
+// that may not be caught up.
+enum OpNetSubstrateReadConsistency {
+  OPNET_SUBSTRATE_READ_CONSISTENCY_UNSPECIFIED = 0;
+  reserved 1;
+  reserved "OPNET_SUBSTRATE_READ_CONSISTENCY_LOCAL";
+  OPNET_SUBSTRATE_READ_CONSISTENCY_LINEARIZABLE = 2;
+}
+
+message OpNetSubstrateReadMetadata {
+  int64 last_applied_index = 1;
+  int64 last_applied_term = 2;
+  bool has_applied_term = 3;
+}
+
+message OpNetSubstrateCreateJobIdRequest {
+  string job_id = 1;
+  string reachable_address = 2;
+}
+
+message OpNetSubstrateCreateJobIdResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+message OpNetSubstrateDeleteJobIdRequest {
+  string job_id = 1;
+  bool cascade = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateDeleteJobIdResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+message OpNetSubstrateCreateNodeIdRequest {
+  string node_id = 1;
+  string job_id = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateCreateNodeIdResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+message OpNetSubstrateDeleteNodeIdRequest {
+  string node_id = 1;
+  bool cascade = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateDeleteNodeIdResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+message OpNetSubstrateCreateQueueRequest {
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueQueueKey
+      queue_key = 1;
+  int64 pending_ack_max_duration_millis = 2;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueQueueKind
+      queue_kind = 3;
+  string reachable_address = 4;
+}
+
+message OpNetSubstrateCreateQueueResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+message OpNetSubstrateDeleteQueueRequest {
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueQueueKey
+      queue_key = 1;
+  string reachable_address = 2;
+}
+
+message OpNetSubstrateDeleteQueueResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+message OpNetSubstrateCreateScattererRequest {
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueScattererKey
+      scatterer_key = 1;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueGathererKey
+      gatherer_key = 2;
+  repeated
+      lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueScatterSubportBinding
+          subport_bindings = 3;
+  int64 default_timeout_millis = 4;
+  string reachable_address = 5;
+}
+
+message OpNetSubstrateCreateScattererResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+message OpNetSubstrateCreateGathererRequest {
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueGathererKey
+      gatherer_key = 1;
+  repeated string subport_names = 2;
+  int64 default_timeout_millis = 3;
+  int64 pending_ack_max_duration_millis = 4;
+  string reachable_address = 5;
+}
+
+message OpNetSubstrateCreateGathererResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+// Promise state design §3, §5: binds a Promise namespace to the node ids of
+// one logical operator. Each call adds the listed nodes.
+message OpNetSubstrateCreatePromiseNamespaceRequest {
+  string job_id = 1;
+  string namespace_id = 2;
+  repeated string node_ids = 3;
+  int64 pending_ack_max_duration_millis = 4;
+  string reachable_address = 5;
+  // Removed with thread heads (substrate design, Implementation status).
+  reserved 6;
+}
+
+message OpNetSubstrateCreatePromiseNamespaceResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  // The queue id of the namespace task queue in the job.
+  string task_queue_id = 2;
+}
+
+// Substrate design §15.1; Promise state design §5: registers one call edge.
+// The OpNet server calls it once per call edge at job start, after
+// CreatePromiseNamespace.
+message OpNetSubstrateRegisterCallLinkRequest {
+  string job_id = 1;
+  string call_link = 2;
+  string callee_namespace_id = 3;
+  string service_port = 4;
+  repeated string producer_namespace_ids = 5;
+  int64 pending_ack_max_duration_millis = 6;
+  string reachable_address = 7;
+}
+
+message OpNetSubstrateRegisterCallLinkResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+// Substrate design §16: the node bind token of an existing node.
+message OpNetSubstrateGetNodeBindTokenRequest {
+  string job_id = 1;
+  string node_id = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateGetNodeBindTokenResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  // Set when the result is OK. A secret: never logged.
+  string node_bind_token = 2;
+}
+
+// Substrate design §5.3, §14.1: the substrate leg of PrepareForHibernation.
+// The leader appends MutationFence{H, G, SET}; a follower redirects.
+message OpNetSubstrateSetMutationFenceRequest {
+  string hibernation_id = 1;
+  uint64 generation = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateSetMutationFenceResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  // Set when the result is OK: the log index at which this entry applied,
+  // F for the first SET and F' >= F for a replay.
+  uint64 fence_index = 2;
+  // Set when the result is OK: the pair was already the fence.
+  bool replayed = 3;
+  // Set when the result is OK: the term of the log entry at fence_index, the
+  // quiesce receipt's term (substrate design §5.3).
+  uint64 fence_term = 4;
+}
+
+// Substrate design §5.3, §14.3: the substrate leg of ResumeAfterHibernation.
+// The leader appends MutationFence{H, G, CLEAR}; a follower redirects.
+message OpNetSubstrateClearMutationFenceRequest {
+  string hibernation_id = 1;
+  uint64 generation = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateClearMutationFenceResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  // Set when the result is OK: the pair was already the last cleared pair.
+  bool replayed = 2;
+  // Set when the result is OK: the log index at which this CLEAR applied; a
+  // replay answers its own entry's index. With `replayed`, the OpNet Manager's
+  // resume receipt (substrate design §5.3).
+  uint64 clear_index = 3;
+}
+
+// Substrate design §5.3, §14.2: checkpoint this replica. Served by every
+// replica, leader or follower, with no redirect. A failure is a gRPC status,
+// not an envelope: DEADLINE_EXCEEDED when the replica has not applied
+// fence_index by the RPC deadline, FAILED_PRECONDITION or INTERNAL when the
+// snapshot or an fsync fails, INVALID_ARGUMENT for a zero fence_index, and a
+// retryable UNAVAILABLE whose message starts `SNAPSHOT_BUSY:` when braft
+// refused the snapshot, published a newer one mid-checkpoint, or kept renaming
+// log files through three log-tail listings (substrate design §5.3).
+message OpNetSubstrateCheckpointReplicaRequest {
+  // The fence index F that SetMutationFence answered. With it, the replica
+  // waits until it has applied F and snapshots at an index >= F. Without it
+  // (the CheckpointOpNet midpoint) the replica snapshots at its current
+  // applied index and no fence is required or checked.
+  optional uint64 fence_index = 1;
+}
+
+message OpNetSubstrateCheckpointReplicaResponse {
+  // The index of the snapshot this checkpoint fsynced.
+  uint64 snapshot_index = 1;
+  // True: the snapshot, its directory, the snapshot root and the log tail
+  // were fsynced before this answer.
+  bool fsync_complete = 2;
+}
+
+// Substrate design §5.3, §14.2: this replica's checkpoint state. Read only.
+message OpNetSubstrateGetReplicaStatusRequest {}
+
+message OpNetSubstrateGetReplicaStatusResponse {
+  // The replica's --opnet_substrate_node_id.
+  string node_id = 1;
+  // The replica's last applied log index.
+  uint64 applied_index = 2;
+  // The index of the newest snapshot on the replica's disk, 0 when none.
+  uint64 snapshot_index = 3;
+  // True when a CheckpointReplica in this process fsynced the snapshot at
+  // snapshot_index and then the log tail. An ordinary snapshot leaves it
+  // false.
+  bool fsync_complete = 4;
+  // The replica's PersistentVolumeClaim (--braft_opnet_substrate_claim_name),
+  // empty when the flag is unset.
+  string claim_name = 5;
+}
+
+// Promise state design §6: the namespace a node belongs to, so the OpNet
+// server can bind the node's task consumer at Connect.
+message OpNetSubstrateGetPromiseNamespaceForNodeRequest {
+  string job_id = 1;
+  string node_id = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateGetPromiseNamespaceForNodeResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  string namespace_id = 2;
+  // The queue id of the namespace task queue in the job.
+  string task_queue_id = 3;
+  // Removed with thread heads (substrate design, Implementation status).
+  reserved 4;
+}
+
+message OpNetSubstrateGetQueueStatsRequest {
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueQueueKey
+      queue_key = 1;
+  OpNetSubstrateReadConsistency read_consistency = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateGetQueueStatsResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueQueueStats
+      queue_stats = 2;
+  OpNetSubstrateReadMetadata read_metadata = 3;
+}
+
+message OpNetSubstrateIsQueueEmptyRequest {
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueQueueKey
+      queue_key = 1;
+  OpNetSubstrateReadConsistency read_consistency = 2;
+  string reachable_address = 3;
+}
+
+message OpNetSubstrateIsQueueEmptyResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  bool queue_empty = 2;
+  OpNetSubstrateReadMetadata read_metadata = 3;
+}
+
+message OpNetSubstrateAddProducerRequest {
+  string node_id = 1;
+  string link_ref = 2;
+  string port_name = 3;
+  string reachable_address = 4;
+  string job_id = 5;
+  // Substrate design §16: the node's bind token. A secret: never logged.
+  string node_bind_token = 6;
+}
+
+message OpNetSubstrateAddProducerResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  string producer_handle = 2;
+}
+
+message OpNetSubstrateAddConsumerRequest {
+  string node_id = 1;
+  string link_ref = 2;
+  string port_name = 3;
+  int32 max_concurrency = 4;
+  string reachable_address = 5;
+  string job_id = 6;
+  // Substrate design §16: the node's bind token. A secret: never logged.
+  string node_bind_token = 7;
+}
+
+message OpNetSubstrateAddConsumerResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  string consumer_handle = 2;
+}
+
+message OpNetSubstrateAddScattererRequest {
+  string node_id = 1;
+  string scatterer_link_ref = 2;
+  string port_name = 3;
+  string reachable_address = 4;
+  string job_id = 5;
+  // Substrate design §16: the node's bind token. A secret: never logged.
+  string node_bind_token = 6;
+}
+
+message OpNetSubstrateAddScattererResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  string connection_id = 2;
+}
+
+message OpNetSubstrateAddGathererRequest {
+  string node_id = 1;
+  string gatherer_link_ref = 2;
+  string port_name = 3;
+  int32 max_concurrency = 4;
+  string reachable_address = 5;
+  string job_id = 6;
+  // Substrate design §16: the node's bind token. A secret: never logged.
+  string node_bind_token = 7;
+}
+
+message OpNetSubstrateAddGathererResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  string consumer_handle = 2;
+}
+
+// Substrate design §5.2, §17: attaches a node to one declared KV store of its
+// Promise namespace. The first attach of a store creates it; a repeat is
+// idempotent and returns the same handle.
+message OpNetSubstrateAttachKvRequest {
+  string job_id = 1;
+  string node_id = 2;
+  // The declared KV name (`[A-Za-z0-9_.-]`, 1 to 128 bytes).
+  string kv_name = 3;
+  // Substrate design §16: the node's bind token. A secret: never logged.
+  string node_bind_token = 4;
+  string reachable_address = 5;
+}
+
+message OpNetSubstrateAttachKvResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+  // Set when the result is OK: the KV handle, a bearer capability (substrate
+  // design §17). Never logged; only its fingerprint is.
+  string kv_handle = 2;
+}
+
+message OpNetSubstrateDeleteConnectionRequest {
+  string connection_id = 1;
+  string reachable_address = 2;
+}
+
+message OpNetSubstrateDeleteConnectionResponse {
+  oneof outcome {
+    OpNetSubstrateResult result = 1;
+    RedirectMessage redirect = 99;
+  }
+}
+
+message OpNetSubstrateDataPlaneHelloRequest {
+  string reachable_address = 1;
+}
+
+message OpNetSubstrateDataPlaneHelloResponse {}
+
+message OpNetSubstrateEnqueueRequest {
+  string connection_id = 1;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.QueueMessage
+      message = 2;
+}
+
+message OpNetSubstrateDequeueRequest {
+  string connection_id = 1;
+}
+
+message OpNetSubstrateScatterSubportMessage {
+  string subport_name = 1;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.QueueMessage
+      message = 2;
+}
+
+message OpNetSubstrateScatterRequest {
+  string connection_id = 1;
+  repeated OpNetSubstrateScatterSubportMessage subport_messages = 2;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.QueueMessage
+      master_message_context = 3;
+  int64 timeout_millis_override = 4;
+}
+
+message OpNetSubstrateGatherRequest {
+  string connection_id = 1;
+}
+
+message OpNetSubstrateGatheredSubportMessage {
+  string subport_name = 1;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.QueueMessage
+      message = 2;
+}
+
+message OpNetSubstrateGatherDelivery {
+  string gather_message_id = 1;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.QueueMessage
+      master_message_context = 2;
+  repeated OpNetSubstrateGatheredSubportMessage subport_messages = 3;
+}
+
+message OpNetSubstrateAckRequest {
+  string connection_id = 1;
+  string message_id = 2;
+}
+
+// Asks the substrate to move a pending message's auto-nack time to one ack
+// window after the current server time. The message stays pending.
+message OpNetSubstrateExtendAckRequest {
+  string connection_id = 1;
+  string message_id = 2;
+}
+
+message OpNetSubstrateNackRequest {
+  string connection_id = 1;
+  string message_id = 2;
+}
+
+message OpNetSubstrateNackAllRequest {
+  string connection_id = 1;
+}
+
+// Promise state design §5. The node service fills the server time and the
+// limits; the namespace comes from the connection's node.
+message OpNetSubstrateCreatePromiseRequest {
+  string connection_id = 1;
+  string activation_id = 2;
+  uint32 ordinal = 3;
+  bytes task_spec = 4;
+  optional int64 deadline_unix_micros = 5;
+  // A keyed create (Promise state design §3, kind=keyed): the root id derives
+  // from (activation_id, explicit_key). A create carries an ordinal or a key,
+  // never both: `ordinal` must be 0.
+  optional string explicit_key = 6;
+}
+
+message OpNetSubstrateFulfillPromiseRequest {
+  string connection_id = 1;
+  string root_id = 2;
+  uint32 index = 3;
+  uint32 epoch = 4;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueuePromiseOutcome
+      value = 5;
+}
+
+message OpNetSubstrateFailPromiseRequest {
+  string connection_id = 1;
+  string root_id = 2;
+  uint32 index = 3;
+  uint32 epoch = 4;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueuePromiseOutcome
+      error = 5;
+}
+
+message OpNetSubstrateCancelFutureRequest {
+  string connection_id = 1;
+  string root_id = 2;
+  string reason = 3;
+}
+
+message OpNetSubstrateRetireFutureRequest {
+  string connection_id = 1;
+  string root_id = 2;
+}
+
+// Promise state design §7: leader read of one node.
+message OpNetSubstrateResolvePromiseNodeRequest {
+  string connection_id = 1;
+  string root_id = 2;
+  uint32 index = 3;
+  uint32 epoch = 4;
+}
+
+// Promise state design §7: waits up to timeout_millis for the root to become
+// terminal or ready. The reply has ready=false when the time passes or the
+// leader changes; the caller reads again.
+message OpNetSubstrateAwaitFutureRequest {
+  string connection_id = 1;
+  string root_id = 2;
+  int64 timeout_millis = 3;
+  // Substrate design §15.2: the pending delivery whose handler awaits, for
+  // the deadlock detector's await registration.
+  string awaiting_connection_id = 4;
+  string awaiting_message_id = 5;
+}
+
+// Substrate design §15.1; Promise state design §5. The node service fills the
+// server time and the limits; the call link comes from the connection, which
+// must be a producer binding on a call queue.
+message OpNetSubstrateCreateCallRequest {
+  string connection_id = 1;
+  string activation_id = 2;
+  uint32 ordinal = 3;
+  bytes request = 4;
+  optional int64 deadline_unix_micros = 5;
+}
+
+// Substrate design §17: the KV data-plane operations. Each acts on the KV of
+// `kv_handle`, the handle AttachKv returned. Values and handles are never
+// logged.
+
+// A linearizable read of one key.
+message OpNetSubstrateKvGetRequest {
+  string kv_handle = 1;
+  string key = 2;
+}
+
+// Writes `key` when it is absent. The new version is the log index of the
+// write.
+message OpNetSubstrateKvCreateIfAbsentRequest {
+  string kv_handle = 1;
+  string key = 2;
+  bytes value = 3;
+}
+
+// Writes `key` when its current version is `expected_version`.
+message OpNetSubstrateKvCompareAndSetRequest {
+  string kv_handle = 1;
+  string key = 2;
+  uint64 expected_version = 3;
+  bytes value = 4;
+}
+
+// Removes `key` when its current version is `expected_version`.
+message OpNetSubstrateKvDeleteRequest {
+  string kv_handle = 1;
+  string key = 2;
+  uint64 expected_version = 3;
+}
+
+// A linearizable read of the keys that start with `prefix`, in key order. A
+// page ends at `limit` keys (0 is the default page size) or at the page byte
+// bound (`braft_opnet_state_machine_kv_max_list_page_bytes`), whichever comes
+// first; `page_token` is the previous page's `next_page_token`, empty for the
+// first page.
+message OpNetSubstrateKvListRequest {
+  string kv_handle = 1;
+  string prefix = 2;
+  uint32 limit = 3;
+  string page_token = 4;
+}
+
+// Substrate design §17: the answer of a KV operation that reached its KV.
+// Every other failure (an unknown handle, a connection that is not a KV
+// handle, an invalid key or value, a limit) is the response's `result`.
+message OpNetSubstrateKvResponse {
+  // OK; ALREADY_EXISTS when kv_create_if_absent found the key;
+  // FAILED_PRECONDITION when kv_compare_and_set or kv_delete found the key
+  // absent or at another version. A refused write changed nothing.
+  OpNetSubstrateResultCode code = 1;
+  string message = 2;
+  // OK write: `version`. Refused write: `found` and `current_version`. Get:
+  // `found`, and `value` and `version` of a present key. List: `entries` and
+  // `next_page_token`.
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueKvResult
+      kv = 3;
+}
+
+message OpNetSubstrateDataPlaneRequest {
+  // Removed with expansion and thread heads (substrate design,
+  // Implementation status).
+  reserved 13, 20 to 25;
+
+  string request_id = 1;
+  oneof operation {
+    OpNetSubstrateEnqueueRequest enqueue = 2;
+    OpNetSubstrateDequeueRequest dequeue = 3;
+    OpNetSubstrateAckRequest ack = 4;
+    OpNetSubstrateNackRequest nack = 5;
+    OpNetSubstrateNackAllRequest nack_all = 6;
+    OpNetSubstrateDataPlaneHelloRequest hello = 8;
+    OpNetSubstrateScatterRequest scatter = 9;
+    OpNetSubstrateGatherRequest gather = 10;
+    OpNetSubstrateExtendAckRequest extend_ack = 11;
+    OpNetSubstrateCreatePromiseRequest create_promise = 12;
+    OpNetSubstrateFulfillPromiseRequest fulfill_promise = 14;
+    OpNetSubstrateFailPromiseRequest fail_promise = 15;
+    OpNetSubstrateCancelFutureRequest cancel_future = 16;
+    OpNetSubstrateRetireFutureRequest retire_future = 17;
+    OpNetSubstrateResolvePromiseNodeRequest resolve_promise_node = 18;
+    OpNetSubstrateAwaitFutureRequest await_future = 19;
+    OpNetSubstrateCreateCallRequest create_call = 26;
+    // Substrate design §17.
+    OpNetSubstrateKvGetRequest kv_get = 27;
+    OpNetSubstrateKvCreateIfAbsentRequest kv_create_if_absent = 28;
+    OpNetSubstrateKvCompareAndSetRequest kv_compare_and_set = 29;
+    OpNetSubstrateKvDeleteRequest kv_delete = 30;
+    OpNetSubstrateKvListRequest kv_list = 31;
+  }
+}
+
+message OpNetSubstrateDataPlaneResponse {
+  // Removed with thread heads (substrate design, Implementation status).
+  reserved 8, 9;
+
+  string request_id = 1;
+  oneof outcome {
+    OpNetSubstrateResult result = 2;
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.QueueMessage
+        dequeued_message = 3;
+    OpNetSubstrateDataPlaneHelloResponse hello = 4;
+    RedirectMessage redirect = 5;
+    OpNetSubstrateGatherDelivery gather_delivery = 6;
+    // Success of a Promise operation; a failure is `result`.
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueuePromiseResult
+        promise = 7;
+    // The answer of a KV operation, a write refused for its key's version
+    // included; any other failure is `result` (substrate design §17).
+    OpNetSubstrateKvResponse kv = 10;
+  }
+}
+
+service OpNetSubstrateManagerService {
+  rpc CreateJobId(OpNetSubstrateCreateJobIdRequest)
+      returns (OpNetSubstrateCreateJobIdResponse);
+  rpc DeleteJobId(OpNetSubstrateDeleteJobIdRequest)
+      returns (OpNetSubstrateDeleteJobIdResponse);
+  rpc CreateNodeId(OpNetSubstrateCreateNodeIdRequest)
+      returns (OpNetSubstrateCreateNodeIdResponse);
+  rpc DeleteNodeId(OpNetSubstrateDeleteNodeIdRequest)
+      returns (OpNetSubstrateDeleteNodeIdResponse);
+  rpc CreateQueue(OpNetSubstrateCreateQueueRequest)
+      returns (OpNetSubstrateCreateQueueResponse);
+  rpc DeleteQueue(OpNetSubstrateDeleteQueueRequest)
+      returns (OpNetSubstrateDeleteQueueResponse);
+  rpc CreateScatterer(OpNetSubstrateCreateScattererRequest)
+      returns (OpNetSubstrateCreateScattererResponse);
+  rpc CreateGatherer(OpNetSubstrateCreateGathererRequest)
+      returns (OpNetSubstrateCreateGathererResponse);
+  rpc CreatePromiseNamespace(OpNetSubstrateCreatePromiseNamespaceRequest)
+      returns (OpNetSubstrateCreatePromiseNamespaceResponse);
+  rpc IsQueueEmpty(OpNetSubstrateIsQueueEmptyRequest)
+      returns (OpNetSubstrateIsQueueEmptyResponse);
+  rpc GetQueueStats(OpNetSubstrateGetQueueStatsRequest)
+      returns (OpNetSubstrateGetQueueStatsResponse);
+  rpc GetPromiseNamespaceForNode(OpNetSubstrateGetPromiseNamespaceForNodeRequest)
+      returns (OpNetSubstrateGetPromiseNamespaceForNodeResponse);
+  rpc SetMutationFence(OpNetSubstrateSetMutationFenceRequest)
+      returns (OpNetSubstrateSetMutationFenceResponse);
+  rpc ClearMutationFence(OpNetSubstrateClearMutationFenceRequest)
+      returns (OpNetSubstrateClearMutationFenceResponse);
+  rpc RegisterCallLink(OpNetSubstrateRegisterCallLinkRequest)
+      returns (OpNetSubstrateRegisterCallLinkResponse);
+  rpc GetNodeBindToken(OpNetSubstrateGetNodeBindTokenRequest)
+      returns (OpNetSubstrateGetNodeBindTokenResponse);
+}
+
+// Substrate design §5.2, §16: the four bind RPCs are the only way to create a
+// binding. Each requires the node's bind token and returns the connection ID
+// it derives; no RPC takes a caller-chosen connection ID.
+service OpNetSubstrateNodeService {
+  rpc AddProducer(OpNetSubstrateAddProducerRequest)
+      returns (OpNetSubstrateAddProducerResponse);
+  rpc AddConsumer(OpNetSubstrateAddConsumerRequest)
+      returns (OpNetSubstrateAddConsumerResponse);
+  rpc AddScatterer(OpNetSubstrateAddScattererRequest)
+      returns (OpNetSubstrateAddScattererResponse);
+  rpc AddGatherer(OpNetSubstrateAddGathererRequest)
+      returns (OpNetSubstrateAddGathererResponse);
+  rpc DeleteConnection(OpNetSubstrateDeleteConnectionRequest)
+      returns (OpNetSubstrateDeleteConnectionResponse);
+  // Substrate design §5.2, §17: requires the node's bind token, as the bind
+  // RPCs do, and returns the KV handle it derives.
+  rpc AttachKv(OpNetSubstrateAttachKvRequest)
+      returns (OpNetSubstrateAttachKvResponse);
+  rpc DataPlaneStream(stream OpNetSubstrateDataPlaneRequest)
+      returns (stream OpNetSubstrateDataPlaneResponse);
+  rpc CheckpointReplica(OpNetSubstrateCheckpointReplicaRequest)
+      returns (OpNetSubstrateCheckpointReplicaResponse);
+  rpc GetReplicaStatus(OpNetSubstrateGetReplicaStatusRequest)
+      returns (OpNetSubstrateGetReplicaStatusResponse);
+}

@@ -1,0 +1,2 @@
+# This file makes the patch files in this directory available as Bazel targets.
+exports_files(["gomock-prog-only-use-sdk-go.diff"])

@@ -1,0 +1,33 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+lumesof_py_library(
+    name = "checkpoint_blob_store",
+    srcs = ["checkpoint_blob_store.py"],
+    visibility = ["//visibility:public"],
+)
+
+# The cases every CheckpointBlobStore implementation must pass. The GCS test
+# in //lumecode/base/python/gcp runs them too.
+lumesof_py_library(
+    name = "checkpoint_blob_store_cases",
+    testonly = True,
+    srcs = ["tests/checkpoint_blob_store_cases.py"],
+    lumesof_deps = [":checkpoint_blob_store"],
+    visibility = ["//lumecode/base/python/gcp:__pkg__"],
+)
+
+# ---- Tests ----
+
+lumesof_py_test(
+    name = "checkpoint_blob_store_test",
+    srcs = ["tests/checkpoint_blob_store_test.py"],
+    lumesof_deps = [
+        ":checkpoint_blob_store",
+        ":checkpoint_blob_store_cases",
+    ],
+    main = "tests/checkpoint_blob_store_test.py",
+)

@@ -1,0 +1,20 @@
+--- folly/Random.h
++++ folly/Random.h
+@@ -31,7 +31,7 @@
+ #include <folly/functional/Invoke.h>
+ #include <folly/lang/Bits.h>
+ 
+-#if FOLLY_HAVE_EXTRANDOM_SFMT19937
++#if FOLLY_HAVE_EXTRANDOM_SFMT19937 && defined(__GLIBCXX__)
+ #include <ext/random>
+ #endif
+ 
+@@ -39,7 +39,7 @@
+ 
+ namespace detail {
+ 
+-#if FOLLY_HAVE_EXTRANDOM_SFMT19937
++#if FOLLY_HAVE_EXTRANDOM_SFMT19937 && defined(__GLIBCXX__)
+ using DefaultGenerator = __gnu_cxx::sfmt19937;
+ #else
+ using DefaultGenerator = std::mt19937;

@@ -1,0 +1,667 @@
+# lumecode/actgraph/runtime/v1/opnet/BUILD.bazel
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_proto_grpc_cpp//:defs.bzl", "cpp_grpc_library", "cpp_proto_library")
+load(
+    "@rules_proto_grpc_python//:defs.bzl",
+    "python_grpclib_library",
+    "python_proto_library",
+)
+load(
+    "//bazel/pkg:rules.bzl",
+    "lumesof_app_image",
+    "lumesof_oci_image",
+    "lumesof_oci_image_publish",
+)
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# --------------------------------------------------------------------------------------
+# Libraries
+# - Libraries declare sources and (optionally) their unpinned PyPI requirements.
+# - They do NOT install dependencies; binaries/tests select and materialize site-packages.
+# --------------------------------------------------------------------------------------
+
+proto_library(
+    name = "opnet_core_proto",
+    srcs = [
+        "opnet_controller.proto",
+        "opnet_types.proto",
+    ],
+    deps = [
+        "//lumecode/base/proto/utils:time_spec_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+python_proto_library(
+    name = "opnet_core_py_pb2",
+    legacy_create_init = False,
+    protos = [
+        ":opnet_core_proto",
+        "//lumecode/base/proto/utils:time_spec_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+cpp_proto_library(
+    name = "opnet_core_proto_cc",
+    protos = [
+        ":opnet_core_proto",
+        "//lumecode/base/proto/utils:time_spec_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+cpp_grpc_library(
+    name = "opnet_core_cc_grpc",
+    protos = [
+        ":opnet_core_proto",
+        "//lumecode/base/proto/utils:time_spec_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+python_grpclib_library(
+    name = "opnet_core_py_grpc",
+    legacy_create_init = False,
+    protos = [
+        ":opnet_core_proto",
+        "//lumecode/base/proto/utils:time_spec_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:any_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+python_proto_library(
+    name = "opnet_substrate_py_pb2",
+    legacy_create_init = False,
+    protos = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:opnet_substrate_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+)
+
+python_grpclib_library(
+    name = "opnet_substrate_py_grpc",
+    legacy_create_init = False,
+    protos = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:opnet_substrate_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+)
+
+lumesof_py_library(
+    name = "opnet_substrate",
+    srcs = [
+        "opnet_controller_substrate.py",
+        "opnet_error.py",
+        "opnet_link_substrate.py",
+        "opnet_node_substrate.py",
+        "opnet_substrate_config.py",
+    ],
+    lumesof_deps = [
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        ":opnet_core_py_pb2",
+        "//lumecode/crdb/schemas/flow:db_orm",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The ingress Promise namespace id of a job (Promise state design section 3).
+# Standard library only.
+lumesof_py_library(
+    name = "ingress_promise_namespace",
+    srcs = ["ingress_promise_namespace.py"],
+    visibility = [
+        "//lumecode/actgraph/runtime/v1/opnet:__pkg__",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:__pkg__",
+    ],
+)
+
+# The declared KV store name rule (dataflow model section 6.1), shared by Flow
+# Server's DAG check and CreateNodes. Standard library only.
+lumesof_py_library(
+    name = "kv_store_names",
+    srcs = ["kv_store_names.py"],
+    visibility = [
+        "//lumecode/actgraph/runtime/v1/flow_server:__pkg__",
+        "//lumecode/actgraph/runtime/v1/opnet:__pkg__",
+    ],
+)
+
+lumesof_py_library(
+    name = "opnet_server_substrate",
+    srcs = ["opnet_server_substrate.py"],
+    lumesof_deps = [
+        ":ingress_promise_namespace",
+        ":kv_store_names",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        ":opnet_core_py_pb2",
+        ":opnet_core_py_grpc",
+        ":opnet_substrate_py_pb2",
+        ":opnet_substrate_py_grpc",
+    ],
+)
+
+# --------------------------------------------------------------------------------------
+# Packaging
+# --------------------------------------------------------------------------------------
+
+lumesof_req_lock(
+    name = "opnet_server_requirements",
+    lockfile = "opnet_server_requirements.lock",
+    requirements = [
+        ":opnet_server_substrate",
+        "//lumecode/base/python/net:pylib",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "opnet_server_site_packages",
+    lockfile = "opnet_server_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "opnet_server_substrate_bin",
+    srcs = ["opnet_server_substrate_main.py"],
+    lumesof_deps = [
+        ":opnet_server_substrate",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:client_lib",
+        "//lumecode/base/python/net:pylib",
+    ],
+    main = "opnet_server_substrate_main.py",
+    pip_install = ":opnet_server_site_packages",
+)
+
+lumesof_app_image(
+    name = "opnet_server_app_image",
+    binary = ":opnet_server_substrate_bin",
+)
+
+lumesof_oci_image(
+    name = "opnet_server_substrate_oci_image",
+    binary = ":opnet_server_substrate_bin",
+)
+
+lumesof_oci_image_publish(
+    name = "opnet_server_substrate_oci_publish",
+    image = ":opnet_server_substrate_oci_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-opnet-opnet_server_substrate_oci_image",
+)
+
+# --------------------------------------------------------------------------------------
+# Tests
+# - Tests are declared here even if sources live under tests/.
+# - Each test gets its own lock + pip_install for hermetic site-packages.
+# --------------------------------------------------------------------------------------
+
+# Operator controller tests
+lumesof_req_lock(
+    name = "opnet_test_requirements",
+    lock_known_stale = {
+        "protobuf": "Lock pins protobuf==7.34.1, predating the protobuf<7 bound added with the protobuf-skew guard in #6425; the lock-refresh backlog regenerates it.",
+        "opentelemetry-api": "opentelemetry-api is in requirements.txt but was never locked; the lock-refresh backlog regenerates it.",
+        "opentelemetry-exporter-otlp": "opentelemetry-exporter-otlp is in requirements.txt but was never locked; the lock-refresh backlog regenerates it.",
+        "opentelemetry-sdk": "opentelemetry-sdk is in requirements.txt but was never locked; the lock-refresh backlog regenerates it.",
+    },
+    lockfile = "tests/opnet_test_requirements.lock",
+    requirements = [
+        ":opnet_substrate",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+    ],
+)
+
+lumesof_pip_install(
+    name = "opnet_test_site_packages",
+    lockfile = "tests/opnet_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "opnet_controller_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/opnet_controller_test.py"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":opnet_substrate",
+    ],
+    main = "tests/opnet_controller_test.py",
+    pip_install = ":opnet_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "opnet_link_test",
+    size = "large",
+    srcs = ["tests/opnet_link_test.py"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":opnet_substrate",
+    ],
+    main = "tests/opnet_link_test.py",
+    pip_install = ":opnet_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "opnet_node_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/opnet_node_test.py"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":opnet_substrate",
+    ],
+    main = "tests/opnet_node_test.py",
+    pip_install = ":opnet_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "opnet_node_concurrent_create_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/opnet_node_concurrent_create_test.py"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":opnet_substrate",
+    ],
+    main = "tests/opnet_node_concurrent_create_test.py",
+    pip_install = ":opnet_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "opnet_types_proto_test",
+    srcs = ["tests/opnet_types_proto_test.py"],
+    main = "tests/opnet_types_proto_test.py",
+    std_deps = [
+        ":opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "opnet_controller_proto_test",
+    srcs = ["tests/opnet_controller_proto_test.py"],
+    main = "tests/opnet_controller_proto_test.py",
+    std_deps = [
+        ":opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "opnet_substrate_proto_test",
+    srcs = ["tests/opnet_substrate_proto_test.py"],
+    main = "tests/opnet_substrate_proto_test.py",
+    std_deps = [
+        ":opnet_substrate_py_pb2",
+    ],
+)
+
+# OpNet server tests
+lumesof_req_lock(
+    name = "opnet_server_test_requirements",
+    lock_known_stale = {
+        "protobuf": "Lock pins protobuf==7.34.1, predating the protobuf<7 bound added with the protobuf-skew guard in #6425; the lock-refresh backlog regenerates it.",
+        "requests": "requests is in requirements.txt but was never locked; the lock-refresh backlog regenerates it.",
+        "opentelemetry-api": "opentelemetry-api is in requirements.txt but was never locked; the lock-refresh backlog regenerates it.",
+        "opentelemetry-exporter-otlp": "opentelemetry-exporter-otlp is in requirements.txt but was never locked; the lock-refresh backlog regenerates it.",
+        "opentelemetry-sdk": "opentelemetry-sdk is in requirements.txt but was never locked; the lock-refresh backlog regenerates it.",
+    },
+    lockfile = "tests/opnet_server_test_requirements.lock",
+    requirements = [
+        ":opnet_substrate",
+        ":opnet_server_substrate",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+    ],
+)
+
+lumesof_pip_install(
+    name = "opnet_server_test_site_packages",
+    lockfile = "tests/opnet_server_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "opnet_server_substrate_test",
+    srcs = ["tests/opnet_server_substrate_test.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/logging:pylib",
+        ":opnet_substrate",
+        ":opnet_server_substrate",
+    ],
+    main = "tests/opnet_server_substrate_test.py",
+    pip_install = ":opnet_server_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_pb2",
+    ],
+)
+
+# `InjectMessageIntoLink` through the real OpNet Manager over the flow schema's
+# in-memory PostgreSQL, with Flow Server's fake substrate services on UDS made
+# to answer as braft does. Flow Server's test fixtures are its test sources,
+# not a library, so the module is listed as a source, as
+# `//lumecode/actgraph/runtime/v1/cluster_api:jobs_integration_test` lists it;
+# its imports are why the Flow Server and executor libraries are here.
+lumesof_py_test(
+    name = "opnet_inject_message_integration_test",
+    # Launches the flow schema's in-memory PostgreSQL.
+    timeout = "long",
+    srcs = [
+        "tests/opnet_inject_message_integration_test.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/flow_server_test.py",
+    ],
+    lumesof_deps = [
+        ":opnet_server_substrate",
+        ":opnet_substrate",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+    ],
+    main = "tests/opnet_inject_message_integration_test.py",
+    pip_install = ":opnet_inject_message_integration_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_grpc",
+        ":opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+# Every library the test reaches with PyPI requirements, including those only
+# the imported Flow Server fixtures need; `lumesof_deps` alone feeds no lock.
+lumesof_req_lock(
+    name = "opnet_inject_message_integration_test_requirements",
+    lockfile = "tests/opnet_inject_message_integration_test_requirements.lock",
+    requirements = [
+        ":opnet_substrate",
+        ":opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+    ],
+)
+
+lumesof_pip_install(
+    name = "opnet_inject_message_integration_test_site_packages",
+    lockfile = "tests/opnet_inject_message_integration_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# Call links through the real OpNet Manager and controller over the flow
+# schema's in-memory PostgreSQL (substrate design §15.1): CreateLinks keeps a
+# CALL link without a queue, RegisterCallLinks registers each call link from its
+# port bindings, Connect binds CALL and SERVICE ports to their call queues.
+# Behind them, Flow Server's fake substrate services on UDS; its fixtures are its
+# test sources, so the module is listed as a source, as for the inject test.
+lumesof_py_test(
+    name = "opnet_call_link_integration_test",
+    # Launches the flow schema's in-memory PostgreSQL.
+    timeout = "long",
+    srcs = [
+        "tests/opnet_call_link_integration_test.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/flow_server_test.py",
+    ],
+    lumesof_deps = [
+        ":opnet_server_substrate",
+        ":opnet_substrate",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+    ],
+    main = "tests/opnet_call_link_integration_test.py",
+    pip_install = ":opnet_call_link_integration_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_grpc",
+        ":opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+# Every library the test reaches with PyPI requirements, including those only
+# the imported Flow Server fixtures need; `lumesof_deps` alone feeds no lock.
+lumesof_req_lock(
+    name = "opnet_call_link_integration_test_requirements",
+    lockfile = "tests/opnet_call_link_integration_test_requirements.lock",
+    requirements = [
+        ":opnet_substrate",
+        ":opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+    ],
+)
+
+lumesof_pip_install(
+    name = "opnet_call_link_integration_test_site_packages",
+    lockfile = "tests/opnet_call_link_integration_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The ingress namespace derivation, pinned against a fixed vector. Standard
+# library only, so no lock.
+lumesof_py_test(
+    name = "ingress_promise_namespace_test",
+    srcs = ["tests/ingress_promise_namespace_test.py"],
+    lumesof_deps = [":ingress_promise_namespace"],
+    main = "tests/ingress_promise_namespace_test.py",
+)
+
+lumesof_py_test(
+    name = "opnet_server_promise_namespace_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/opnet_server_promise_namespace_test.py"],
+    data = ["//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":ingress_promise_namespace",
+        ":opnet_server_substrate",
+        ":opnet_substrate",
+    ],
+    main = "tests/opnet_server_promise_namespace_test.py",
+    pip_install = ":opnet_server_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_pb2",
+        ":opnet_substrate_py_grpc",
+        ":opnet_substrate_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+# PrepareForHibernation, ResumeAfterHibernation and CheckpointOpNet through the
+# Manager served on a socket, against three real substrate replicas and the
+# flow schema's in-memory database (substrate design section 5.3).
+lumesof_py_test(
+    name = "opnet_manager_hibernation_integration_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/opnet_manager_hibernation_integration_test.py"],
+    data = ["//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":opnet_server_substrate",
+        ":opnet_substrate",
+    ],
+    main = "tests/opnet_manager_hibernation_integration_test.py",
+    pip_install = ":opnet_server_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_grpc",
+        ":opnet_core_py_pb2",
+        ":opnet_substrate_py_grpc",
+        ":opnet_substrate_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+# Node bind tokens (substrate design section 16): CreateNodes, the manager's
+# GetNodeBindToken, Connect's check and the manager's own controller-node
+# binds, through the real OpNet manager and controller on sockets and the flow
+# schema's in-memory database, against substrate servicers that follow the C1
+# GetNodeBindToken contract (the real one is a sibling unit's).
+lumesof_py_test(
+    name = "opnet_node_bind_token_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/opnet_node_bind_token_test.py"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":opnet_server_substrate",
+        ":opnet_substrate",
+    ],
+    main = "tests/opnet_node_bind_token_test.py",
+    pip_install = ":opnet_server_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_grpc",
+        ":opnet_core_py_pb2",
+        ":opnet_substrate_py_grpc",
+        ":opnet_substrate_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+# Every no-receipt branch of the hibernation RPCs, against scripted substrate
+# servicers on sockets (real grpclib servicers, no mocks) and the flow
+# schema's in-memory database.
+lumesof_py_test(
+    name = "opnet_manager_hibernation_scripted_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/opnet_manager_hibernation_scripted_test.py"],
+    lumesof_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":opnet_server_substrate",
+        ":opnet_substrate",
+    ],
+    main = "tests/opnet_manager_hibernation_scripted_test.py",
+    pip_install = ":opnet_server_test_site_packages",
+    std_deps = [
+        ":opnet_core_py_grpc",
+        ":opnet_core_py_pb2",
+        ":opnet_substrate_py_grpc",
+        ":opnet_substrate_py_pb2",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "opnet_server_substrate_main_test",
+    srcs = [
+        "opnet_server_substrate_main.py",
+        "tests/opnet_server_substrate_main_test.py",
+    ],
+    lumesof_deps = [
+        ":opnet_server_substrate",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:client_lib",
+        "//lumecode/base/python/net:pylib",
+    ],
+    main = "tests/opnet_server_substrate_main_test.py",
+    pip_install = ":opnet_server_test_site_packages",
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

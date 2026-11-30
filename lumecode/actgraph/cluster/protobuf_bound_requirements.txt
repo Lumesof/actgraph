@@ -1,0 +1,22 @@
+# The protobuf major bound for this package's `lumesof_req_lock` targets.
+#
+# This file is named only on `lumesof_req_lock` targets and on no
+# `lumesof_py_library`, because a library's `requirements` attribute propagates
+# through every transitive `lumesof_deps` edge and can reach the published SDK
+# wheel's `Requires-Dist`, while a `lumesof_req_lock` is a leaf that inherits to
+# nothing.
+#
+# The bound exists because a locked target puts a complete pip `google/protobuf`
+# package on `sys.path` beside the one MODULE.bazel's
+# `bazel_dep(name = "protobuf")` provides, and the `google._upb._message` C
+# extension is always the pip one because the Bazel tree ships none, so two
+# majors in one runfiles is a runtime that fails on the first proto import: pip
+# protobuf 7.36.0's extension needs `message.FrozenInstanceError`, which the
+# 6.33.x pure-Python runtime does not define.
+#
+# The locks are deliberately not regenerated in the change that added this,
+# because a lock refresh is its own reviewable step.
+#
+# See `//lumecode/actgraph/runtime/v1/graph:tests/protobuf_runtime_test.py` for
+# the test that makes the skew visible.
+protobuf<7

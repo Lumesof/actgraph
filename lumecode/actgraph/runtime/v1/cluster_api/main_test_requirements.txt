@@ -1,0 +1,3 @@
+# Test-only: `cluster_api_main_test` drives the served configuration with httpx
+# over its UDS. It never reaches the binary.
+httpx

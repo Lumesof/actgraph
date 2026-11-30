@@ -1,0 +1,522 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "types",
+    srcs = ["types.cc"],
+    hdrs = ["types.h"],
+    deps = [
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "codec_interfaces",
+    hdrs = ["codec_interfaces.h"],
+    deps = [
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "snapshot_interfaces",
+    hdrs = ["snapshot_interfaces.h"],
+    deps = [
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "snapshot_envelope",
+    srcs = ["snapshot_envelope.cc"],
+    hdrs = ["snapshot_envelope.h"],
+    deps = [
+        ":determinism_digest",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "determinism_digest",
+    srcs = ["determinism_digest.cc"],
+    hdrs = ["determinism_digest.h"],
+    deps = [
+        "//third_party/openssl:crypto",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "state_machine_interface",
+    hdrs = ["state_machine_interface.h"],
+    deps = [
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "observability",
+    srcs = ["observability.cc"],
+    hdrs = ["observability.h"],
+    deps = [
+        "@abseil-cpp//absl/time:time",
+    ],
+)
+
+cc_library(
+    name = "apply_latency_by_type",
+    srcs = ["apply_latency_by_type.cc"],
+    hdrs = ["apply_latency_by_type.h"],
+    deps = [
+        "@abseil-cpp//absl/base:no_destructor",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/time:time",
+        "@brpc//:bvar",
+    ],
+)
+
+cc_library(
+    name = "file_syncer",
+    hdrs = ["file_syncer.h"],
+    deps = [
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "posix_file_syncer",
+    srcs = ["posix_file_syncer.cc"],
+    hdrs = ["posix_file_syncer.h"],
+    deps = [
+        ":file_syncer",
+        "@abseil-cpp//absl/base:no_destructor",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "recording_file_syncer",
+    testonly = True,
+    hdrs = ["tests/recording_file_syncer.h"],
+    deps = [
+        ":file_syncer",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "replicated_command_executor",
+    hdrs = ["replicated_command_executor.h"],
+    deps = [
+        "@abseil-cpp//absl/functional:function_ref",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "leader_start_latency_stats",
+    srcs = ["leader_start_latency_stats.cc"],
+    hdrs = ["leader_start_latency_stats.h"],
+    deps = [
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@gflags",
+    ],
+)
+
+cc_test(
+    name = "leader_start_latency_stats_test",
+    srcs = ["tests/leader_start_latency_stats_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":leader_start_latency_stats",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "campaign_hold_bounds",
+    srcs = ["campaign_hold_bounds.cc"],
+    hdrs = ["campaign_hold_bounds.h"],
+    # No braft dependency: see braftMaxElectionDelayMs. A user of the lease
+    # flag the header declares depends on @braft//:braft itself.
+    deps = [
+        "@abseil-cpp//absl/strings:strings",
+        "@gflags",
+    ],
+)
+
+cc_library(
+    name = "braft_node",
+    srcs = ["braft_node.cc"],
+    hdrs = ["braft_node.h"],
+    deps = [
+        ":campaign_hold_bounds",
+        ":deterministic_state_machine_adapter",
+        ":file_syncer",
+        ":leader_start_latency_stats",
+        ":observability",
+        ":posix_file_syncer",
+        ":replicated_command_executor",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/functional:function_ref",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/time:time",
+        "@braft",
+        "@brpc",
+    ],
+)
+
+cc_library(
+    name = "deterministic_state_machine_adapter",
+    srcs = ["deterministic_state_machine_adapter.cc"],
+    hdrs = ["deterministic_state_machine_adapter.h"],
+    deps = [
+        ":apply_latency_by_type",
+        ":codec_interfaces",
+        ":file_syncer",
+        ":observability",
+        ":posix_file_syncer",
+        ":replicated_command_executor",
+        ":snapshot_envelope",
+        ":snapshot_interfaces",
+        ":state_machine_interface",
+        "@abseil-cpp//absl/functional:function_ref",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/time:time",
+        "@braft",
+        "@brpc",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "raft_cluster_harness",
+    srcs = ["raft_cluster_harness.cc"],
+    hdrs = ["raft_cluster_harness.h"],
+    deps = [
+        ":braft_node",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@braft",
+    ],
+)
+
+cc_library(
+    name = "deterministic_fsm_harness",
+    srcs = ["deterministic_fsm_harness.cc"],
+    hdrs = ["deterministic_fsm_harness.h"],
+    deps = [
+        ":determinism_digest",
+        ":state_machine_interface",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "snapshot_harness",
+    srcs = ["snapshot_harness.cc"],
+    hdrs = ["snapshot_harness.h"],
+    deps = [
+        ":state_machine_interface",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "typed_raft_conformance_harness",
+    hdrs = ["typed_raft_conformance_harness.h"],
+    deps = [
+        ":determinism_digest",
+        ":raft_cluster_harness",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@braft",
+    ],
+)
+
+cc_library(
+    name = "toy_state_machines",
+    hdrs = ["toy_state_machines.h"],
+    deps = [
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@braft",
+        "@brpc",
+    ],
+)
+
+cc_library(
+    name = "toy_deterministic_state_machines",
+    srcs = ["toy_deterministic_state_machines.cc"],
+    hdrs = ["toy_deterministic_state_machines.h"],
+    deps = [
+        ":codec_interfaces",
+        ":snapshot_interfaces",
+        ":state_machine_interface",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "replicated_state_machine_service",
+    srcs = ["replicated_state_machine_service.cc"],
+    hdrs = ["replicated_state_machine_service.h"],
+    deps = [
+        ":codec_interfaces",
+        ":leader_start_latency_stats",
+        ":replicated_command_executor",
+        ":snapshot_interfaces",
+        ":state_machine_interface",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "types_test",
+    srcs = ["tests/types_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":types",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "interfaces_test",
+    srcs = ["tests/interfaces_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":codec_interfaces",
+        ":replicated_command_executor",
+        ":snapshot_interfaces",
+        ":state_machine_interface",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "braft_node_test",
+    srcs = [
+        "tests/braft_node_test.cc",
+        "tests/braft_test_main.cc",
+    ],
+    linkopts = ["-lm"],
+    deps = [
+        ":braft_node",
+        ":campaign_hold_bounds",
+        ":deterministic_state_machine_adapter",
+        ":file_syncer",
+        ":recording_file_syncer",
+        ":toy_deterministic_state_machines",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@braft",
+        "@brpc",
+        "@gflags",
+        "@glog",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "posix_file_syncer_test",
+    srcs = ["tests/posix_file_syncer_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":posix_file_syncer",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "raft_cluster_harness_test",
+    srcs = [
+        "tests/braft_test_main.cc",
+        "tests/raft_cluster_harness_test.cc",
+    ],
+    linkopts = ["-lm"],
+    deps = [
+        ":raft_cluster_harness",
+        "@braft",
+        "@brpc",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "deterministic_state_machine_adapter_test",
+    srcs = [
+        "tests/braft_test_main.cc",
+        "tests/deterministic_state_machine_adapter_test.cc",
+    ],
+    linkopts = ["-lm"],
+    deps = [
+        ":apply_latency_by_type",
+        ":braft_node",
+        ":deterministic_state_machine_adapter",
+        ":file_syncer",
+        ":observability",
+        ":recording_file_syncer",
+        ":snapshot_envelope",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/time:time",
+        "@braft",
+        "@brpc",
+        "@brpc//:bvar",
+        "@googletest//:gtest",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "snapshot_envelope_test",
+    srcs = ["tests/snapshot_envelope_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":snapshot_envelope",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "determinism_digest_test",
+    srcs = ["tests/determinism_digest_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":determinism_digest",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "deterministic_fsm_harness_test",
+    srcs = ["tests/deterministic_fsm_harness_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":deterministic_fsm_harness",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "snapshot_harness_test",
+    srcs = ["tests/snapshot_harness_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":snapshot_harness",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "typed_raft_conformance_harness_test",
+    srcs = [
+        "tests/braft_test_main.cc",
+        "tests/typed_raft_conformance_harness_test.cc",
+    ],
+    linkopts = ["-lm"],
+    deps = [
+        ":toy_state_machines",
+        ":typed_raft_conformance_harness",
+        "@braft",
+        "@brpc",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "deterministic_toy_conformance_test",
+    srcs = [
+        "tests/braft_test_main.cc",
+        "tests/deterministic_toy_conformance_test.cc",
+    ],
+    linkopts = ["-lm"],
+    deps = [
+        ":deterministic_state_machine_adapter",
+        ":raft_cluster_harness",
+        ":toy_deterministic_state_machines",
+        "@braft",
+        "@brpc",
+        "@googletest//:gtest",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "replicated_state_machine_service_test",
+    srcs = ["tests/replicated_state_machine_service_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":replicated_state_machine_service",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)

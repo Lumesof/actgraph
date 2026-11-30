@@ -1,0 +1,398 @@
+load("@rules_oci//oci:defs.bzl", "oci_load")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# Pinned third-party images for Docker-backed tests, loaded under fixed local
+# tags so tests run them with `--pull=never` and never reach Docker Hub. The
+# pins live in //:OCI_EXTERNAL.MODULE.bazel.
+genrule(
+    name = "test_registry_repo_tags",
+    outs = ["test_registry_repo_tags.txt"],
+    cmd = "printf 'lumesof-test-registry:2\\n' > $@",
+)
+
+oci_load(
+    name = "test_registry_load",
+    image = "@test_registry_image",
+    repo_tags = ":test_registry_repo_tags",
+)
+
+genrule(
+    name = "test_busybox_repo_tags",
+    outs = ["test_busybox_repo_tags.txt"],
+    cmd = "printf 'lumesof-test-busybox:1.36\\n' > $@",
+)
+
+oci_load(
+    name = "test_busybox_load",
+    image = "@test_busybox_image",
+    repo_tags = ":test_busybox_repo_tags",
+)
+
+# A throwaway `registry:2` container (the pinned `:test_registry_load` image)
+# for tests that push operator images and run them by digest. A test using it
+# also lists `:test_registry_load` in its own `data`. No `requirements`:
+# stdlib and runfiles only.
+lumesof_py_library(
+    name = "test_registry_lib",
+    srcs = ["test_registry.py"],
+    data = [":test_registry_load"],
+    lumesof_deps = ["//lumecode/actgraph/runtime/v1/executor/local:ci_slot_label_lib"],
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+lumesof_py_library(
+    name = "file_backed_opnet_proxy_lib",
+    srcs = ["file_backed_opnet_proxy.py"],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:operator_proxy",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# The OperatorSidecar service and nothing else. The Docker supervisor,
+# `_asyncMain` and the OpNet-controller registration/heartbeat loops left with
+# the packaged `standalone_operator_sidecar` binary that was their only caller,
+# and the deps they needed left with them:
+#
+#   * `executor/local:docker_failure_lib` -- the failure taxonomy was consumed
+#     only by the deleted supervisor. The taxonomy itself stays where it is; the
+#     local executor is now its sole consumer, which is what the move was for.
+#   * `opnet:opnet_core_py_grpc` -- `opnet_controller_grpc` was imported only to
+#     open a channel to the OpNet controller. `opnet_core_py_pb2` stays:
+#     `OperatorStatusTracker` still records `opnet_types_pb2.OperatorStatus`.
+lumesof_py_library(
+    name = "standalone_operator_sidecar_runtime_lib",
+    srcs = ["standalone_operator_sidecar_runtime.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/operator:init_args",
+        "//lumecode/actgraph/runtime/v1/operator:operator_proxy",
+        "//lumecode/actgraph/runtime/v1/operator:operator_relay",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_grpc",
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# The in-process sidecar host: `FileBackedOpNetProxy`, `OperatorStatusTracker`
+# and `SimpleOperatorSidecar` wired together and served over one Unix socket in
+# this interpreter.
+#
+# No `requirements` attribute, and the absence is load-bearing for the same
+# reason `executor/local/BUILD.bazel` spells out at length for
+# `docker_client_adapter_lib`: a library's `requirements` propagate transitively
+# through every `lumesof_deps` edge, and `//lumesof:actgraph_lib` reaches this
+# host through `standalone_operator_test_driver_lib`, which is wired to it.
+# Anything declared here would land in the published `lumesof-actgraph` wheel's
+# `Requires-Dist`. This module imports stdlib, grpclib (already carried by the
+# proto grpc targets) and two siblings, so there is nothing for a lock to carry
+# in any case.
+lumesof_py_library(
+    name = "in_process_operator_sidecar_lib",
+    srcs = ["in_process_operator_sidecar.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+        ":file_backed_opnet_proxy_lib",
+        ":standalone_operator_sidecar_runtime_lib",
+    ],
+)
+
+# Pure rendering of the operator container's launch parameters. Reuses the local
+# executor's `LocalExecutorConfig`, `ContainerRunSpec` and Pod-contract mount
+# path rather than restating them, so the standalone driver and Executor Control
+# cannot drift into presenting two different contracts to one operator image.
+#
+# No `requirements` attribute here either, and for the reason above. Both
+# dependencies are themselves requirement-free precisely because they are
+# already reachable from `//lumesof:actgraph_lib`.
+lumesof_py_library(
+    name = "standalone_operator_launch_spec_lib",
+    srcs = ["standalone_operator_launch_spec.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/executor/local:docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_launch_spec_lib",
+    ],
+)
+
+# The standalone operator driver: one operator container against a sidecar
+# hosted in the driver's own process. It has no app-image runfile to resolve,
+# so it needs no `@rules_python//python/runfiles` dependency.
+#
+# No `requirements` attribute, and the absence is the whole reason
+# `docker_client_adapter_lib` has none either. This library is reachable from
+# `//lumesof:actgraph_lib`, a library's `requirements` propagate transitively
+# through every `lumesof_deps` edge, and wiring the Docker adapter in here is
+# exactly what would have carried `Requires-Dist: docker` into the published
+# `lumesof-actgraph` wheel. `//lumesof:wheel_requirements_golden_test` is what
+# now catches that, for this edge and for every future one.
+#
+# `docker_client_adapter_lib` is a real build dependency even though the module
+# imports it inside a function: the source has to be in the runfiles for the
+# deferred import to resolve at all. What makes it free is that the *library*
+# carries no requirements; the Docker wheel reaches a test through that test's
+# own `pip_install`.
+lumesof_py_library(
+    name = "standalone_operator_test_driver_lib",
+    srcs = ["standalone_operator_test_driver.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/executor/local:docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:docker_client_adapter_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_launch_spec_lib",
+        ":file_backed_opnet_proxy_lib",
+        ":in_process_operator_sidecar_lib",
+        ":standalone_operator_launch_spec_lib",
+        ":standalone_operator_sidecar_runtime_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "standalone_graph_test_driver_lib",
+    srcs = ["standalone_graph_test_driver.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        # `DockerApi`, the type of the `dockerApi` seam passed to the controller.
+        "//lumecode/actgraph/runtime/v1/executor/local:docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_controller_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/graph:graph",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+    ],
+    std_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+# A `DockerApi` for `StandaloneGraphTestDriver(dockerApi=...)` whose containers
+# are real operators connected, in this process, to the real sidecar socket the
+# executor rendered; the daemon bookkeeping is `FakeDockerApi`'s. Test-only: it
+# runs no container and needs no daemon, so a suite using it runs where Docker
+# does not. No `requirements`: stdlib plus the operator and executor libraries.
+lumesof_py_library(
+    name = "in_process_operator_docker_api_lib",
+    srcs = ["in_process_operator_docker_api.py"],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/executor/local:docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/operator:operator",
+    ],
+)
+
+# Unit test for the proxy's two ack-report transports (UDS and in-process
+# sink). Hermetic: a real Unix socket listener and a real recording callable,
+# no Docker and no operator container.
+# The registry's CI-slot label, against a stub `docker` on PATH. No daemon.
+lumesof_py_test(
+    name = "test_registry_test",
+    srcs = ["tests/test_registry_test.py"],
+    main = "tests/test_registry_test.py",
+    lumesof_deps = [
+        ":test_registry_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:ci_slot_label_lib",
+    ],
+)
+
+lumesof_py_test(
+    name = "file_backed_opnet_proxy_ack_report_test",
+    srcs = ["tests/file_backed_opnet_proxy_ack_report_test.py"],
+    main = "tests/file_backed_opnet_proxy_ack_report_test.py",
+    lumesof_deps = [
+        ":file_backed_opnet_proxy_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_pb2",
+    ],
+)
+
+# Deliberately depends on the three sibling libraries and **not** on
+# `//lumesof:actgraph_lib`. The SDK facade re-exports exactly these objects, but
+# importing it pulls in `graph` -> `operator_descriptor`, whose top-level
+# `import requests` cannot resolve in a target with no `pip_install`. The suite
+# used to pay for that with seven `sys.modules` fakes; it now imports the
+# modules directly, and `//lumesof:actgraph_sdk_test` is what covers the facade.
+lumesof_py_test(
+    name = "standalone_operator_sidecar_test",
+    srcs = ["tests/standalone_operator_sidecar_test.py"],
+    main = "tests/standalone_operator_sidecar_test.py",
+    lumesof_deps = [
+        ":file_backed_opnet_proxy_lib",
+        ":standalone_operator_sidecar_runtime_lib",
+        ":standalone_operator_test_driver_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_pb2",
+    ],
+)
+
+# Hermetic test for the in-process sidecar host. No Docker: nothing in the host
+# talks to it. A real proxy loaded from a real ingress file, a real
+# `SimpleOperatorSidecar`, a real Unix socket, and a real `Operator` client --
+# the socket mode is stat-ed rather than asserted from the argument, and the
+# supervision requirement is checked by killing the server task.
+lumesof_py_test(
+    name = "in_process_operator_sidecar_test",
+    srcs = ["tests/in_process_operator_sidecar_test.py"],
+    main = "tests/in_process_operator_sidecar_test.py",
+    lumesof_deps = [
+        ":file_backed_opnet_proxy_lib",
+        ":in_process_operator_sidecar_lib",
+        # The setgid tests render a real launch spec from the gid of a real
+        # bound socket: that is the one place both facts exist at once.
+        ":standalone_operator_launch_spec_lib",
+        "//lumecode/actgraph/runtime/v1/operator:operator",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_grpc",
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# Hermetic end-to-end test for the rebuilt operator driver. **No daemon**, and
+# deliberately no `pip_install`: the Docker wheel is absent from this target's
+# runtime, which is what gives `test_constructingTheDriverBuildsNoDockerClient`
+# something to fail against. Everything else is real -- a real in-process
+# sidecar on a real Unix socket, a real proxy, a real `SimpleOperatorSidecar`,
+# and the same `EvenOddSyncSorterOperator` class the operator image runs,
+# connected over that socket. Only the daemon is faked.
+lumesof_py_test(
+    name = "standalone_operator_driver_test",
+    srcs = ["tests/standalone_operator_driver_test.py"],
+    main = "tests/standalone_operator_driver_test.py",
+    lumesof_deps = [
+        ":file_backed_opnet_proxy_lib",
+        # For `WORLD_WRITABLE_SOCKET_MODE`: the fallback's socket mode is
+        # asserted against the constant the host binds with, not against a 0o666
+        # respelled in the test.
+        ":in_process_operator_sidecar_lib",
+        ":standalone_operator_test_driver_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:docker_failure_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_launch_spec_lib",
+        # The failing-capable Docker fake, reused rather than restated: a second
+        # fake would be a second contract, and the ordering and image-existence
+        # claims here are only worth anything against the one the local executor
+        # reconciles against.
+        "//lumecode/actgraph/runtime/v1/executor/local:local_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:operator",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+    timeout = "moderate",
+)
+
+# The claims no fake can make: real modes off a real kernel, `--group-add` on a
+# real container, a real bind-mounted UDS entered from an unforced uid, and an
+# exit code that survived the exit. `manual` + `docker`, matching the tag list on
+# `//lumecode/actgraph/runtime/v1/executor/local:local_executor_docker_integration_test`,
+# so a daemon-less `bazel test //...` never picks it up.
+#
+# `pip_install` is the flow-server site-packages, which already carries the
+# Docker SDK -- the same set the packaged standalone sidecar binary uses. The
+# *library* still declares no requirements; the wheel reaches this test through
+# its own `pip_install` and travels no further.
+lumesof_py_test(
+    name = "standalone_operator_driver_docker_test",
+    srcs = ["tests/standalone_operator_driver_docker_test.py"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_test_load",
+    ],
+    main = "tests/standalone_operator_driver_docker_test.py",
+    lumesof_deps = [
+        ":file_backed_opnet_proxy_lib",
+        ":standalone_operator_test_driver_lib",
+        ":test_registry_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_launch_spec_lib",
+    ],
+    pip_install = "//lumecode/actgraph/runtime/v1/flow_server:flow_server_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/operator:operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    tags = [
+        "manual",
+        "integration",
+        "docker",
+    ],
+    # Eternal, not long: one 600 s image load plus driver runs capped at 180,
+    # 120 and 120 s can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+)
+
+# Unit test for the launch-spec renderer. Pure: no daemon, no socket, and one
+# test asserts the renderer leaves nothing on disk at all.
+lumesof_py_test(
+    name = "standalone_operator_launch_spec_test",
+    srcs = ["tests/standalone_operator_launch_spec_test.py"],
+    main = "tests/standalone_operator_launch_spec_test.py",
+    lumesof_deps = [
+        ":standalone_operator_launch_spec_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_launch_spec_lib",
+        # For the flag-spelling pin: the suite otherwise only ever interpolates
+        # its own constant.
+        "//lumecode/actgraph/runtime/v1/operator:init_args",
+    ],
+)
+
+# Hermetic unit test for the driver's best-effort cancel logging. No Docker, no
+# substrate, no database: the driver is constructed directly and driven with a
+# hand-written FlowServer stub double.
+lumesof_py_test(
+    name = "standalone_graph_cancel_logging_test",
+    srcs = ["tests/standalone_graph_cancel_logging_test.py"],
+    main = "tests/standalone_graph_cancel_logging_test.py",
+    lumesof_deps = [
+        ":standalone_graph_test_driver_lib",
+    ],
+    pip_install = "//lumecode/actgraph/runtime/v1/flow_server:flow_server_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+    ],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

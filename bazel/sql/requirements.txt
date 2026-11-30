@@ -1,0 +1,4 @@
+SQLAlchemy
+psycopg[binary]
+sqlacodegen
+sqlalchemy-cockroachdb

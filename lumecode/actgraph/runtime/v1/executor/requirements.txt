@@ -1,0 +1,13 @@
+grpclib
+opentelemetry-api
+opentelemetry-exporter-otlp
+opentelemetry-sdk
+# Bounded, not pinned, to the major of `bazel_dep(name = "protobuf", version =
+# "33.5")` in MODULE.bazel. The generated *_pb2 modules import the Bazel-provided
+# pure Python protobuf runtime while the upb extension comes from the pip wheel,
+# so a major-version skew between the two is fatal at import: protobuf 7 against
+# the 6.x runtime dies on `module 'google.protobuf.message' has no attribute
+# 'FrozenInstanceError'` before a test body runs. Nothing in the transitive
+# requirement set constrains it, so the bound has to be stated here. It floats
+# freely inside 6.x.
+protobuf<7

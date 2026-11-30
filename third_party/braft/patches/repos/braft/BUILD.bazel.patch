@@ -1,0 +1,55 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+new file mode 100644
+index 0000000..f6bf987
+--- /dev/null
++++ b/BUILD.bazel
+@@ -0,0 +1,49 @@
++load("@protobuf//bazel:proto_library.bzl", "proto_library")
++load("@rules_cc//cc:defs.bzl", "cc_library")
++load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
++
++package(default_visibility = ["//visibility:public"])
++
++proto_library(
++    name = "braft_internal_proto",
++    srcs = glob(["src/braft/*.proto"]),
++    strip_import_prefix = "src",
++)
++
++cc_proto_library(
++    name = "braft_internal_cc_proto",
++    deps = [":braft_internal_proto"],
++)
++
++cc_library(
++    name = "braft",
++    srcs = glob(["src/braft/*.cpp"]),
++    hdrs = glob(["src/braft/*.h"]),
++    copts = [
++        "-DGFLAGS=gflags",
++        "-DGFLAGS_NS=GFLAGS_NAMESPACE",
++        "-DOS_LINUX",
++        "-D__STDC_FORMAT_MACROS",
++        "-fno-omit-frame-pointer",
++        "-Wno-unused-parameter",
++        "-Wno-unused-variable",
++        "-Woverloaded-virtual",
++        "-Wnon-virtual-dtor",
++        "-Wno-missing-field-initializers",
++    ],
++    strip_include_prefix = "src",
++    linkopts = [
++        "-lpthread",
++        "-ldl",
++    ],
++    linkstatic = True,
++    deps = [
++        ":braft_internal_cc_proto",
++        "@brpc//:brpc",
++        "@gflags//:gflags",
++        "@glog//:glog",
++        "@leveldb//:leveldb",
++        "@protobuf//:protobuf",
++        "@zlib//:zlib",
++    ],
++)

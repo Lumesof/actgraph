@@ -1,0 +1,4 @@
+# The fake-mode deploy path generates real Ed25519 keys and issues a real
+# delegation certificate, so this library needs the wheel at run time; the
+# builder library it is linked into imports it lazily for the same reason.
+cryptography

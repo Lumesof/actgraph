@@ -1,0 +1,349 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lumecode/actgraph/runtime/v1/opnet/opnet_types.proto";
+
+// FlowServer exposes the public gRPC APIs backed by the Lumeflow runtime.
+service FlowServer {
+  // Register a new job definition with the runtime.
+  rpc SubmitJob(SubmitJobRequest) returns (SubmitJobResponse);
+
+  // Resolve active bridge ingress link ref for an app id.
+  rpc GetJobIngressLinkRefByAppId(GetJobIngressLinkRefByAppIdRequest)
+      returns (GetJobIngressLinkRefByAppIdResponse);
+
+  // Report sync RPC wiring mode exposed by this flow server.
+  rpc GetSyncClientWiring(GetSyncClientWiringRequest) returns (GetSyncClientWiringResponse);
+
+  // Transition a job into the running state.
+  rpc StartJob(StartJobRequest) returns (StartJobResponse);
+
+  // Cancel an in-flight job.
+  rpc CancelJob(CancelJobRequest) returns (CancelJobResponse);
+
+  // Delete a terminal job and its persisted flow metadata.
+  rpc DeleteJob(DeleteJobRequest) returns (DeleteJobResponse);
+
+  // Inspect the current status of a job.
+  rpc GetJobStatus(GetJobStatusRequest) returns (GetJobStatusResponse);
+
+  // List critical attributes of currently active jobs.
+  rpc List(ListRequest) returns (ListResponse);
+
+  // Inject a message into a running asynchronous job.
+  rpc InjectMessage(InjectMessageRequest) returns (InjectMessageResponse);
+
+  // Report what an injector needs to validate and route a job's injections.
+  // Internal: answered for any job of this cluster, without checking its
+  // status, type or handle; the caller decides what to accept.
+  rpc GetJobInjectionMetadata(GetJobInjectionMetadataRequest)
+      returns (GetJobInjectionMetadataResponse);
+
+  // Execute periodic maintenance tasks.
+  rpc Maintain(MaintainRequest) returns (MaintainResponse);
+}
+
+// --- SubmitJob ---
+
+message StartupPolicy {
+  optional int32 max_launch_attempts = 1;
+  optional int32 launch_timeout_seconds = 2;
+  optional int32 readiness_timeout_seconds = 3;
+  optional int32 nonresponsive_timeout_seconds = 4;
+  optional int32 max_concurrent_launches = 5;
+  optional int32 max_concurrent_replacements = 6;
+  optional int32 max_concurrent_executor_destroys = 7;
+  optional int32 max_concurrent_node_deletes = 8;
+  optional int32 replacement_backoff_ms = 9;
+}
+
+// Init args for a single operator. A wrapper message is required because
+// proto3 forbids a map whose value is itself a map.
+message OperatorInitArgs {
+  map<string, string> values = 1;
+}
+
+message SubmitJobRequest {
+  // Cluster user that submitted the job.
+  string owner = 1;
+
+  // The job definition used to travel here as a parsed `Dag`. It cannot any
+  // more: the capability token is bound to the hash of the submitted bytes,
+  // and protobuf map fields -- `Operator.init_args` -- serialize in a
+  // per-process random order, so re-serializing a parsed message on the server
+  // produces a different digest than the client hashed as soon as an operator
+  // carries two init args. `serialized_dag` below carries the bytes instead.
+  reserved 2;
+  reserved "job_dag";
+
+  // Cluster that owns the job.
+  string cluster_id = 3;
+
+  // Field 4 was `node_pool`, the operator node pool the job ran on. A job names
+  // no node pool (cluster shapes design section 9): operators are placed by
+  // their requests and the operator class. An old client that still sends it
+  // has it dropped as an unknown field.
+  reserved 4;
+  reserved "node_pool";
+
+  // Stable external application identifier for bridge-enabled jobs.
+  string app_id = 5;
+
+  // Optional per-job startup policy overrides resolved during StartJob.
+  StartupPolicy startup_policy = 6;
+
+  // Optional per-operator init_args overrides, keyed by operator name and
+  // merged per key into the parsed DAG during SubmitJob. Lets a job run change
+  // an operator's init args without re-materializing the DAG. Keys must name
+  // an operator present in the DAG. Covered by the capability token's
+  // `submission_hash`: these replace what an operator runs with, so a token
+  // bound to the graph alone would authorize that graph with any init args.
+  map<string, OperatorInitArgs> operator_init_args_overrides = 7;
+
+  // No job id. It used to live here because a capability token was bound to
+  // one, so the submitter had to choose the id before the job existed. Tokens
+  // are bound to the *submission* now -- the DAG bytes, the init-args
+  // overrides and the node pool, all of which the submitter already has -- so
+  // the id goes back to the flow database that generates every other id in
+  // this schema, and a client can no longer pick the primary key of a row on
+  // the server.
+  reserved 8;
+  reserved "job_id";
+
+  // The job capability token authorizing this job to run as the workload
+  // identities its graph names (identity design §4.2). Flow Server checks two
+  // things in it -- that its submission hash covers exactly this request and
+  // that its subject is this owner -- and hands the rest to the Security
+  // Controller's AdmitJob, which owns verification. Never logged.
+  string capability_token = 9;
+
+  // The job definition, as the serialized `Dag` the submitter produced. Bytes
+  // rather than the message, because these exact bytes are what the capability
+  // token's `submission_hash` covers (identity design §4.2): the client
+  // serializes once, hashes what it is about to send, and sends it; the server
+  // hashes what arrived and only then parses it. Any re-serialization on
+  // either side would be a second encoding of the same graph and a second
+  // chance for the two digests to disagree.
+  //
+  // Exactly one of `serialized_dag` and `job_artifact` is set; both or neither
+  // is `INVALID_ARGUMENT`.
+  bytes serialized_dag = 10;
+
+  // The job by reference instead of by value: an artifact in LORe, named by
+  // manifest digest (identity design §8, "Submission by reference"). The server
+  // fetches the bytes through the cluster's Security Controller, which holds
+  // the cluster's LORe credential, and hashes what it fetched exactly as it
+  // hashes `serialized_dag`, so the capability token is unchanged. A tag is
+  // refused: a tag moves, and a submission must not. Not a oneof, so field 10
+  // keeps its wire shape for every client that already sends it.
+  JobArtifactRef job_artifact = 11;
+}
+
+// A job artifact in LORe: the repository `<lore_instance>/jobs/<job_name>` at
+// one manifest digest.
+message JobArtifactRef {
+  // The LORe instance slug the job was pushed to.
+  string lore_instance = 1;
+  // The job's name within the instance.
+  string job_name = 2;
+  // `sha256:<64 lowercase hex>`. A tag is refused.
+  string manifest_digest = 3;
+}
+
+message SubmitJobResponse {
+  // The job id the flow database generated. This is the only place a caller
+  // learns it. A submission retried with the same capability token returns the
+  // same id, so a caller that lost this response can safely ask again.
+  string job_id = 1;
+}
+
+// --- GetJobIngressLinkRefByAppId ---
+
+message GetJobIngressLinkRefByAppIdRequest {
+  string app_id = 1;
+}
+
+message GetJobIngressLinkRefByAppIdResponse {
+  string app_id = 1;
+  string job_id = 2;
+  string bridge_ingress_link_ref = 3;
+  // A synchronous job's scatterer connection ID once its OpNet ingress exists;
+  // any other job's injector link ref (`bridge_ingress_link_ref`). A
+  // connection ID is a capability: Flow Server holds it in memory per job,
+  // fetched from OpNet Manager, and never stores or logs it (boundary design
+  // §11 "Handle source").
+  string producer_handle = 4;
+  string return_queue_link_ref = 5;
+  // A synchronous job's gatherer consumer connection ID, held like
+  // `producer_handle`; empty for any other job.
+  string return_consumer_handle = 6;
+  // The job's OpNet controller id: the substrate's job id, which names the
+  // job's ingress Promise namespace. Not `job_id`. Empty while the job has no
+  // OpNet controller (it is set when the controller is created).
+  string controller_id = 7;
+}
+
+// --- GetSyncClientWiring ---
+
+message GetSyncClientWiringRequest {}
+
+message GetSyncClientWiringResponse {
+  string sync_rpc_mode = 1;
+  bool compat_bridge_enabled = 2;
+}
+
+// --- StartJob ---
+
+message StartJobRequest {
+  string job_id = 1;
+  // Preserve a failed job's executors and OpNet resources for inspection.
+  // Older clients send only this; with debug_hold_seconds unset it means an
+  // indefinite hold.
+  bool enable_debug = 2;
+  // How long a failed job's resources are held for debugging, in seconds
+  // (boundary design 9.2). Unset is distinct from 0:
+  //
+  //   unset, enable_debug false  no debug; the job is torn down as today
+  //   unset, enable_debug true   held indefinitely (an older client)
+  //   0                          held indefinitely, until DeleteJob
+  //   N > 0                      held N seconds after the job stops, then
+  //                              released exactly as DeleteJob would; no
+  //                              policy maximum. Holds over 10^11 seconds
+  //                              (a bound chosen to stay far inside what
+  //                              PostgreSQL's timestamptz can date, about
+  //                              9.2e12 s from now) are never dated, so they
+  //                              are indefinite
+  //   negative                   INVALID_ARGUMENT
+  //
+  // Setting the field turns debug on whatever enable_debug says. DeleteJob
+  // releases a held job at any time.
+  optional int64 debug_hold_seconds = 3;
+}
+
+message StartJobResponse {
+  string job_id = 1;
+}
+
+// --- CancelJob ---
+
+message CancelJobRequest {
+  string job_id = 1;
+  string reason = 2;
+}
+
+message CancelJobResponse {
+  string job_id = 1;
+}
+
+// --- DeleteJob ---
+
+message DeleteJobRequest {
+  string job_id = 1;
+}
+
+message DeleteJobResponse {
+  string job_id = 1;
+}
+
+// --- GetJobStatus ---
+
+enum JobStatus {
+  JOB_STATUS_UNKNOWN = 0;
+  JOB_STATUS_SUBMITTED = 1;
+  JOB_STATUS_CREATED = 2;
+  JOB_STATUS_STARTED = 3;
+  JOB_STATUS_FINISHED = 4;
+  JOB_STATUS_FAILED = 5;
+  JOB_STATUS_CANCELLED = 6;
+  JOB_STATUS_CANCEL_PENDING = 7;
+}
+
+message GetJobStatusRequest {
+  string job_id = 1;
+}
+
+message GetJobStatusResponse {
+  string job_id = 1;
+  JobStatus status = 2;
+  string message = 3;
+  google.protobuf.Timestamp updated_at = 4;
+}
+
+// --- List ---
+
+message ListRequest {
+  bool include_terminal = 1;
+}
+
+message ActiveJob {
+  string job_id = 1;
+  JobStatus status = 2;
+  string owner = 3;
+  string app_id = 4;
+  string job_type = 5;
+  string controller_id = 6;
+  string substrate = 7;
+  string injector_link_ref = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+  // Field 11 was `node_pool`, the pool captured at SubmitJob. A job names no
+  // node pool (cluster shapes design section 9).
+  reserved 11;
+  reserved "node_pool";
+}
+
+message ListResponse {
+  repeated ActiveJob jobs = 1;
+}
+
+// --- InjectMessage ---
+
+message InjectMessageRequest {
+  string job_id = 1;
+  OpNetMessage message = 2;
+}
+
+message InjectMessageResponse {
+  bool accepted = 1;
+  string details = 2;
+}
+
+// --- GetJobInjectionMetadata ---
+
+message GetJobInjectionMetadataRequest {
+  // The job's id, a UUID string.
+  string job_id = 1;
+}
+
+message GetJobInjectionMetadataResponse {
+  // The job's id, as a canonical UUID string.
+  string job_id = 1;
+  // The persisted job type, e.g. "ASYNCHRONOUS" or "SYNCHRONOUS"; empty when
+  // the job has none recorded.
+  string job_type = 2;
+  // The cluster the job belongs to; always this Flow Server's cluster.
+  string cluster_id = 3;
+  // The job's injector link ref (`bridge_ingress_link_ref`) as stored; empty
+  // when the job has none. OpNet Manager resolves it; it is not a capability
+  // and it never leaves the cluster.
+  string producer_handle = 4;
+  // The persisted lifecycle status string, e.g. "STARTED".
+  string status = 5;
+  // The job's app id; empty when the job has none.
+  string app_id = 6;
+}
+
+// --- Maintain ---
+
+message MaintainRequest {
+  // When true the server revalidates job state against underlying executors.
+  bool reconcile = 1;
+}
+
+message MaintainResponse {
+  bool accepted = 1;
+  string details = 2;
+}

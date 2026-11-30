@@ -1,0 +1,16 @@
+# The doc_search front end (APP_DESIGN.md sections 6 and 7).
+#
+# `textual`: the terminal chat app. `cloud-sql-python-connector[asyncpg]`,
+# `asyncpg` and `google-auth` (with `requests`, its refresh transport): the
+# deploy step applies the progress database's migrations to the customer's
+# Cloud SQL with the user's own credential (APP_DESIGN.md §6, Migrations and
+# grants). `httpx`: `/reset` deletes the app's objects through the GCS JSON API.
+# `protobuf`: the generated `doc_search_pb2` module, bounded as
+# `../requirements.txt` bounds it.
+asyncpg
+cloud-sql-python-connector[asyncpg]
+google-auth
+httpx
+protobuf<7
+requests
+textual

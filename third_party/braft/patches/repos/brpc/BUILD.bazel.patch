@@ -1,0 +1,184 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+index 138e416..55c2775 100644
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -13,13 +13,24 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
+-load("@rules_proto//proto:defs.bzl", "proto_library")
+-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_proto_library", "objc_library")
++load("@protobuf//bazel:proto_library.bzl", "proto_library")
++load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "objc_library")
++load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+ 
+ licenses(["notice"])  # Apache v2
+ 
+ exports_files(["LICENSE"])
+ 
++config_setting(
++    name = "cpu_x86_64",
++    constraint_values = ["@platforms//cpu:x86_64"],
++)
++
++config_setting(
++    name = "cpu_arm64",
++    constraint_values = ["@platforms//cpu:arm64"],
++)
++
+ COPTS = [
+     "-fno-omit-frame-pointer",
+     "-DBTHREAD_USE_FAST_PTHREAD_MUTEX",
+@@ -60,7 +71,7 @@ COPTS = [
+ })
+ 
+ LINKOPTS = [
+-    "-pthread",
++    "-lpthread",
+     "-ldl",
+ ] + select({
+     "@bazel_tools//src/conditions:darwin": [
+@@ -308,9 +319,9 @@ objc_library(
+     ],
+     tags = ["manual"],
+     deps = [
+-        "@com_github_gflags_gflags//:gflags",
++        "@gflags//:gflags",
+     ] + select({
+-        "//bazel/config:brpc_with_glog": ["@com_github_google_glog//:glog"],
++        "//bazel/config:brpc_with_glog": ["@glog//:glog"],
+         "//conditions:default": [],
+     }),
+ )
+@@ -341,14 +352,15 @@ cc_library(
+     includes = [
+         "src/",
+     ],
++    strip_include_prefix = "src",
+     linkopts = LINKOPTS,
+     visibility = ["//visibility:public"],
+     deps = [
+-        "@com_github_gflags_gflags//:gflags",
+-        "@com_github_madler_zlib//:zlib",
+-        "@com_google_protobuf//:protobuf",
++        "@gflags//:gflags",
++        "@zlib//:zlib",
++        "@protobuf//:protobuf",
+     ] + select({
+-        "//bazel/config:brpc_with_glog": ["@com_github_google_glog//:glog"],
++        "//bazel/config:brpc_with_glog": ["@glog//:glog"],
+         "//conditions:default": [],
+     }) + select({
+         "@bazel_tools//src/conditions:darwin": [":macos_lib"],
+@@ -378,10 +390,7 @@ cc_library(
+         "src/bvar/utils/*.h",
+         "src/bvar/detail/*.h",
+     ]),
+-    defines = [] + select({
+-        "//bazel/config:with_babylon_counter": ["WITH_BABYLON_COUNTER=1"],
+-        "//conditions:default": [],
+-    }),
++    defines = [],
+     copts = COPTS + select({
+         "//bazel/config:brpc_build_for_unittest": [
+             "-DBVAR_NOT_LINK_DEFAULT_VARIABLES",
+@@ -396,17 +405,20 @@ cc_library(
+     visibility = ["//visibility:public"],
+     deps = [
+         ":butil",
+-    ]  + select({
+-        "//bazel/config:with_babylon_counter": ["@babylon//:concurrent_counter"],
+-        "//conditions:default": [],
+-    }),
++    ],
+ )
+ 
+ cc_library(
+     name = "bthread",
+     srcs = glob([
+         "src/bthread/*.cpp",
+-    ]),
++    ], exclude = [
++        "src/bthread/context.cpp",
++    ]) + select({
++        ":cpu_arm64": ["src/bthread/context.cpp"],
++        ":cpu_x86_64": ["src/bthread/context.cpp"],
++        "//conditions:default": [],
++    }),
+     hdrs = glob([
+         "src/bthread/*.h",
+         "src/bthread/*.list",
+@@ -475,7 +487,7 @@ cc_library(
+     deps = [
+         ":brpc_idl_options_cc_proto",
+         ":butil",
+-        "@com_google_protobuf//src/google/protobuf/compiler:code_generator",
++        "@protobuf//src/google/protobuf/compiler:code_generator",
+     ],
+ )
+ 
+@@ -493,7 +505,7 @@ proto_library(
+     strip_import_prefix = "src",
+     visibility = ["//visibility:public"],
+     deps = [
+-        "@com_google_protobuf//:descriptor_proto",
++        "@protobuf//:descriptor_proto",
+     ],
+ )
+ 
+@@ -519,7 +531,7 @@ proto_library(
+     visibility = ["//visibility:public"],
+     deps = [
+         ":brpc_idl_options_proto",
+-        "@com_google_protobuf//:descriptor_proto",
++        "@protobuf//:descriptor_proto",
+     ],
+ )
+ 
+@@ -531,6 +543,7 @@ cc_proto_library(
+ 
+ cc_library(
+     name = "brpc",
++    linkstatic = True,
+     srcs = glob([
+         "src/brpc/*.cpp",
+         "src/brpc/**/*.cpp",
+@@ -541,13 +554,7 @@ cc_library(
+         "src/brpc/policy/thrift_protocol.cpp",
+         "src/brpc/event_dispatcher_epoll.cpp",
+         "src/brpc/event_dispatcher_kqueue.cpp",
+-    ]) + select({
+-        "//bazel/config:brpc_with_thrift": glob([
+-            "src/brpc/thrift*.cpp",
+-            "src/brpc/**/thrift*.cpp",
+-        ]),
+-        "//conditions:default": [],
+-    }),
++    ]),
+     hdrs = glob([
+         "src/brpc/*.h",
+         "src/brpc/**/*.h",
+@@ -558,6 +565,7 @@ cc_library(
+     includes = [
+         "src/",
+     ],
++    strip_include_prefix = "src",
+     linkopts = LINKOPTS,
+     visibility = ["//visibility:public"],
+     deps = [
+@@ -567,13 +575,8 @@ cc_library(
+         ":bvar",
+         ":json2pb",
+         ":mcpack2pb",
+-        "@com_github_google_leveldb//:leveldb",
+-    ] + select({
+-        "//bazel/config:brpc_with_thrift": [
+-            "@org_apache_thrift//:thrift",
+-        ],
+-        "//conditions:default": [],
+-    }),
++        "@leveldb//:leveldb",
++    ],
+ )
+ 
+ cc_binary(

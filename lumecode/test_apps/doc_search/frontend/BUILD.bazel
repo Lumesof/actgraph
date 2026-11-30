@@ -1,0 +1,147 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# The doc_search terminal chat front end (APP_DESIGN.md section 6): finds or
+# deploys the app's job through lumectl, then sends each message to it through
+# the SDK.
+
+lumesof_py_library(
+    name = "frontend_lib",
+    srcs = [
+        "chat_session.py",
+        "doc_search_app.py",
+        "frontend_config.py",
+        "lumectl_access.py",
+        "progress_db_migrations.py",
+        "reset.py",
+        "startup.py",
+    ],
+    requirements = [":requirements.txt"],
+    lumesof_deps = ["//lumesof:actgraph_lib"],
+    std_deps = ["//lumecode/test_apps/doc_search:doc_search_py_pb2"],
+)
+
+lumesof_req_lock(
+    name = "doc_search_frontend_requirements",
+    lockfile = "doc_search_frontend_requirements.lock",
+    requirements = [":frontend_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "doc_search_frontend_site_packages",
+    lockfile = "doc_search_frontend_requirements.lock",
+    tags = ["manual"],
+)
+
+# `bazel run //lumecode/test_apps/doc_search/frontend:doc_search_frontend -- --config <file>`.
+# The progress database's migrations ride in its runfiles.
+lumesof_py_binary(
+    name = "doc_search_frontend",
+    srcs = ["doc_search_frontend_main.py"],
+    main = "doc_search_frontend_main.py",
+    data = ["//lumecode/crdb/schemas/doc_search_db:migration_files"],
+    lumesof_deps = [":frontend_lib"],
+    std_deps = ["@rules_python//python/runfiles"],
+    pip_install = ":doc_search_frontend_site_packages",
+)
+
+# The app on textual's pilot against the real SDK client, whose cluster API is
+# an httpx.MockTransport; lumectl's JSON from recorded outputs, through a fake
+# lumectl executable; transcript bounding.
+lumesof_req_lock(
+    name = "frontend_test_requirements",
+    lockfile = "tests/frontend_test_requirements.lock",
+    requirements = [
+        ":frontend_lib",
+        "tests/frontend_test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "frontend_test_site_packages",
+    lockfile = "tests/frontend_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_library(
+    name = "frontend_test_support",
+    testonly = True,
+    srcs = ["tests/frontend_test_support.py"],
+    requirements = ["tests/frontend_test_requirements.txt"],
+    lumesof_deps = [":frontend_lib"],
+    std_deps = ["//lumecode/test_apps/doc_search:doc_search_py_pb2"],
+)
+
+lumesof_py_test(
+    name = "frontend_test",
+    srcs = ["tests/frontend_test.py"],
+    main = "tests/frontend_test.py",
+    lumesof_deps = [
+        ":frontend_lib",
+        ":frontend_test_support",
+    ],
+    std_deps = ["//lumecode/test_apps/doc_search:doc_search_py_pb2"],
+    pip_install = ":frontend_test_site_packages",
+)
+
+# The deploy path on the schema's in-memory PostgreSQL: migrations applied once,
+# and the app deploying an absent job end to end.
+lumesof_req_lock(
+    name = "frontend_deploy_test_requirements",
+    lockfile = "tests/frontend_deploy_test_requirements.lock",
+    requirements = [
+        ":frontend_lib",
+        "tests/frontend_test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "frontend_deploy_test_site_packages",
+    lockfile = "tests/frontend_deploy_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "frontend_deploy_test",
+    # Launches an in-memory PostgreSQL and applies the schema's migrations.
+    timeout = "long",
+    srcs = ["tests/frontend_deploy_test.py"],
+    main = "tests/frontend_deploy_test.py",
+    data = ["//lumecode/crdb/schemas/doc_search_db:migration_files"],
+    lumesof_deps = [
+        ":frontend_lib",
+        ":frontend_test_support",
+        "//lumecode/crdb/schemas/doc_search_db:inmemory_db",
+    ],
+    std_deps = [
+        "//lumecode/test_apps/doc_search:doc_search_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = ":frontend_deploy_test_site_packages",
+    tags = ["exclusive"],
+)
+
+# Read through `//lumecode/test_apps/doc_search:customer_path_sources`.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(
+        [
+            "*.md",
+            "*.py",
+            "*.sh",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//lumecode/test_apps/doc_search:__pkg__"],
+)

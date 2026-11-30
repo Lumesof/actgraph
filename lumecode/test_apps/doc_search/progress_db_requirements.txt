@@ -1,0 +1,8 @@
+# The progress database (APP_DESIGN.md sections 4 and 7): the generated ORM on
+# asyncpg, and the Cloud SQL Python Connector with IAM database authentication
+# on the workload connection's google-auth credential.
+asyncpg
+cloud-sql-python-connector[asyncpg]
+google-auth
+requests
+sqlalchemy[asyncio]

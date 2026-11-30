@@ -1,0 +1,11 @@
+--- folly/container/test/BUILD.bazel
++++ folly/container/test/BUILD.bazel
+@@ -407,6 +407,8 @@
+     target_compatible_with = select({
+         # Uses functions that are not available on Mac.
+         "@platforms//os:macos": ["@platforms//:incompatible"],
++        # This also relies on libstdc++ internals and removed std APIs.
++        "@platforms//os:linux": ["@platforms//:incompatible"],
+         "//conditions:default": [],
+     }),
+     deps = [

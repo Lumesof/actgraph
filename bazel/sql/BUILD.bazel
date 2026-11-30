@@ -1,0 +1,119 @@
+"""Defines the toolchain instance and registers it."""
+
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+load(
+    "//bazel/sql:rules.bzl",
+    "sql_runtime_tools",
+)
+load("//bazel/sql:toolchain.bzl", "sql_toolchain")
+
+toolchain_type(name = "toolchain_type")
+
+# The concrete instance of the toolchain_config rule.
+sql_toolchain(
+    name = "sql_atlas_1_0_0_crdb_26_2_5_pg_16_14_linux_amd64",
+    atlas_binary_name = "atlas",
+    pgsql_binary_name = "cockroach-v26.2.5.linux-amd64/cockroach",
+    postgres_root_name = "postgres-16.14",
+    sha256 = "c7dfa789b6ab10aaef9d0efb0d567047ec97ad7e1d1a7607d156c44dd858c485",
+)
+
+# The toolchain rule registers the specific instance with its type.
+toolchain(
+    name = "sql_toolchain_linux_amd64",
+    exec_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    toolchain = ":sql_atlas_1_0_0_crdb_26_2_5_pg_16_14_linux_amd64",
+    toolchain_type = ":toolchain_type",
+)
+
+sql_runtime_tools(
+    name = "sql_runtime_tools_postgres",
+    dialect = "postgres",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "requirements",
+    lockfile = "requirements.lock",
+    requirements = [
+        "requirements.txt",
+        "//lumecode/base/python/gcp:pylib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = ":requirements.lock",  # Do not depend on the requirements_lock
+    # rule. Run that rule manually, and check
+    # the generated lock file into the repo
+    # to keep things hermetic.
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "sql_tool",
+    srcs = [
+        "pg_codegen.py",
+        "sql_tool.py",
+    ],
+    lumesof_deps = [
+        "//lumecode/base/python/gcp:pylib",
+    ],
+    main = "sql_tool.py",
+    pip_install = ":site_packages",
+    python_version = "PY3",  # All Lumesof code MUST use PY3
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "inmemory_db_server",
+    srcs = ["inmemory_db_server.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+    ],
+    std_deps = [
+        "@rules_python//python/runfiles",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "inmemory_db_server_test",
+    srcs = [
+        "inmemory_db_server.py",
+        "tests/inmemory_db_server_test.py",
+    ],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+    ],
+    main = "tests/inmemory_db_server_test.py",
+    std_deps = [":inmemory_db_server"],
+)
+
+lumesof_py_test(
+    name = "sql_tool_test",
+    srcs = [
+        "sql_tool.py",
+        "tests/sql_tool_test.py",
+    ],
+    lumesof_deps = [
+        "//lumecode/base/python/gcp:pylib",
+    ],
+    main = "tests/sql_tool_test.py",
+    pip_install = ":site_packages",
+)

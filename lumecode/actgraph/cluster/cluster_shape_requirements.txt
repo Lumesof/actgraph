@@ -1,0 +1,5 @@
+# The cluster shape loader (CLUSTER_SHAPES_DESIGN.md section 4.2): shape
+# documents are YAML read with a duplicate-refusing safe loader, then validated
+# against the JSON Schema (Draft 2020-12) of their own apiVersion.
+PyYAML>=6.0,<7
+jsonschema>=4.18,<5

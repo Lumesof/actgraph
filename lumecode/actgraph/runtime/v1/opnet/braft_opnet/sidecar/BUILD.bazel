@@ -1,0 +1,800 @@
+load(
+    "//bazel/pkg:rules.bzl",
+    "lumesof_common_extra_sonames",
+    "lumesof_oci_image",
+    "lumesof_oci_image_publish",
+)
+load("@rules_oci//oci:defs.bzl", "oci_load")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "sidecar_config",
+    srcs = ["sidecar_config.cc"],
+    hdrs = ["sidecar_config.h"],
+    deps = [
+        "//lumecode/base/cc/net:net_targets",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_target_utils",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@gflags//:gflags",
+    ],
+)
+
+cc_library(
+    name = "sidecar_error",
+    hdrs = ["sidecar_error.h"],
+)
+
+cc_library(
+    name = "sidecar_termination_signal",
+    srcs = ["sidecar_termination_signal.cc"],
+    hdrs = ["sidecar_termination_signal.h"],
+    deps = [
+        ":sidecar_error",
+        "//lumecode/base/cc/logging:log_macros",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "sidecar_uds_bind_policy",
+    srcs = ["sidecar_uds_bind_policy.cc"],
+    hdrs = ["sidecar_uds_bind_policy.h"],
+    deps = [
+        "//lumecode/base/cc/logging:log_macros",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "sidecar_health_service",
+    srcs = ["sidecar_health_service.cc"],
+    hdrs = ["sidecar_health_service.h"],
+    deps = [
+        "//lumecode/base/cc/logging:log_macros",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@grpc//:grpc++",
+        "@grpc//src/proto/grpc/health/v1:health_cc_grpc",
+        "@grpc//src/proto/grpc/health/v1:health_cc_proto",
+    ],
+)
+
+cc_library(
+    name = "link_ref_util",
+    srcs = ["link_ref_util.cc"],
+    hdrs = ["link_ref_util.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "sidecar_crash_context",
+    srcs = ["sidecar_crash_context.cc"],
+    hdrs = ["sidecar_crash_context.h"],
+    deps = [
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "operator_sidecar_service",
+    srcs = ["operator_sidecar_service.cc"],
+    hdrs = ["operator_sidecar_service.h"],
+    deps = [
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "//lumecode/base/cc/logging:log_macros",
+        "//lumecode/actgraph/runtime/v1/operator:operator_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@googleapis//google/rpc:status_cc_proto",
+        "@grpc",
+    ],
+)
+
+cc_library(
+    name = "opnet_node_control_client",
+    srcs = ["opnet_node_control_client.cc"],
+    hdrs = ["opnet_node_control_client.h"],
+    deps = [
+        ":link_ref_util",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_dataplane_session",
+    srcs = ["opnet_substrate_dataplane_session.cc"],
+    hdrs = ["opnet_substrate_dataplane_session.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_stream_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_target_utils",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@folly//folly/coro:task",
+    ],
+)
+
+cc_library(
+    name = "delivery_buffer",
+    srcs = ["delivery_buffer.cc"],
+    hdrs = ["delivery_buffer.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly/coro:baton",
+        "@folly//folly/coro:task",
+    ],
+)
+
+cc_library(
+    name = "delivery_pump",
+    srcs = ["delivery_pump.cc"],
+    hdrs = ["delivery_pump.h"],
+    deps = [
+        ":ack_router",
+        ":delivery_buffer",
+        ":opnet_substrate_dataplane_session",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_stream_client",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:cord",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly/coro:task",
+    ],
+)
+
+cc_library(
+    name = "pump_backoff",
+    srcs = ["pump_backoff.cc"],
+    hdrs = ["pump_backoff.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_stream_client",
+        "@abseil-cpp//absl/status:status",
+    ],
+)
+
+cc_library(
+    name = "ack_router",
+    srcs = ["ack_router.cc"],
+    hdrs = ["ack_router.h"],
+    deps = [
+        ":delivery_buffer",
+        ":opnet_substrate_dataplane_session",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly/coro:task",
+    ],
+)
+
+cc_library(
+    name = "port_binding_registry",
+    srcs = ["port_binding_registry.cc"],
+    hdrs = ["port_binding_registry.h"],
+    deps = [
+        ":link_ref_util",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "bridge_producer_handle_cache",
+    srcs = ["bridge_producer_handle_cache.cc"],
+    hdrs = ["bridge_producer_handle_cache.h"],
+    deps = [
+        ":link_ref_util",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "responsiveness_tracker",
+    srcs = ["responsiveness_tracker.cc"],
+    hdrs = ["responsiveness_tracker.h"],
+    deps = [],
+)
+
+cc_library(
+    name = "heartbeat_reporter",
+    srcs = ["heartbeat_reporter.cc"],
+    hdrs = ["heartbeat_reporter.h"],
+    deps = [
+        ":responsiveness_tracker",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "sidecar_runtime",
+    srcs = ["sidecar_runtime.cc"],
+    hdrs = ["sidecar_runtime.h"],
+    deps = [
+        ":ack_router",
+        ":bridge_producer_handle_cache",
+        ":delivery_buffer",
+        ":delivery_pump",
+        ":heartbeat_reporter",
+        ":opnet_node_control_client",
+        ":opnet_substrate_dataplane_session",
+        ":operator_sidecar_service",
+        ":port_binding_registry",
+        ":pump_backoff",
+        ":responsiveness_tracker",
+        ":sidecar_config",
+        ":sidecar_crash_context",
+        ":sidecar_health_service",
+        ":sidecar_uds_bind_policy",
+        "//lumecode/base/cc/logging:log_macros",
+        "//lumecode/base/cc/net:net_targets",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/coro:task",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_binary(
+    name = "sidecar_healthcheck",
+    srcs = [
+        "sidecar_healthcheck_main.cc",
+        "sidecar_healthcheck_main.h",
+    ],
+    deps = [
+        ":sidecar_error",
+        ":sidecar_health_service",
+        "//lumecode/base/cc/logging:log_macros",
+        "//lumecode/base/cc/lumesof:lumesof",
+        "//lumecode/base/cc/net:net_targets",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@gflags//:gflags",
+        "@grpc//:grpc++",
+        "@grpc//src/proto/grpc/health/v1:health_cc_grpc",
+        "@grpc//src/proto/grpc/health/v1:health_cc_proto",
+    ],
+)
+
+cc_binary(
+    name = "sidecar_main",
+    srcs = [
+        "sidecar_main.cc",
+        "sidecar_main.h",
+    ],
+    # The Kubernetes exec probe runs sidecar_healthcheck from inside the
+    # sidecar container, so the probe binary must travel with sidecar_main
+    # into whichever package is built from it.
+    data = [":sidecar_healthcheck"],
+    deps = [
+        ":sidecar_config",
+        ":sidecar_crash_context",
+        ":sidecar_runtime",
+        ":sidecar_termination_signal",
+        "//lumecode/base/cc/logging:absl_logging_config",
+        "//lumecode/base/cc/lumesof:lumesof",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+lumesof_oci_image(
+    name = "braft_opnet_sidecar_oci_image",
+    binary = ":sidecar_main",
+    extra_sonames = lumesof_common_extra_sonames,
+)
+
+# Never run as part of a build or test: publishing pushes to a shared registry
+# and requires separate explicit approval.
+lumesof_oci_image_publish(
+    name = "braft_opnet_sidecar_oci_publish",
+    image = ":braft_opnet_sidecar_oci_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-opnet-braft_opnet-sidecar-braft_opnet_sidecar_oci_image",
+)
+
+# Loads the sidecar image into the local Docker daemon under a fixed tag. This
+# is what lets a local Kubernetes-executor deploy place the sidecar inside
+# Minikube with no shared registry and no publish: the deploy path runs this,
+# retags the result to the reference the cluster configuration names, and
+# transfers it into the profile.
+genrule(
+    name = "braft_opnet_sidecar_local_repo_tags",
+    outs = ["braft_opnet_sidecar_local_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-braft-opnet-sidecar:latest\\n' > $@",
+)
+
+oci_load(
+    name = "braft_opnet_sidecar_local_load",
+    image = ":braft_opnet_sidecar_oci_image",
+    repo_tags = ":braft_opnet_sidecar_local_repo_tags",
+)
+
+cc_test(
+    name = "sidecar_uds_bind_policy_test",
+    srcs = ["tests/sidecar_uds_bind_policy_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":sidecar_uds_bind_policy",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "sidecar_health_service_test",
+    srcs = ["tests/sidecar_health_service_test.cc"],
+    deps = [
+        ":heartbeat_reporter",
+        ":sidecar_health_service",
+        "@googletest//:gtest_main",
+        "@grpc//:grpc++",
+        "@grpc//src/proto/grpc/health/v1:health_cc_grpc",
+        "@grpc//src/proto/grpc/health/v1:health_cc_proto",
+    ],
+)
+
+cc_test(
+    name = "sidecar_termination_signal_test",
+    srcs = ["tests/sidecar_termination_signal_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":sidecar_error",
+        ":sidecar_termination_signal",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "sidecar_config_test",
+    srcs = ["tests/sidecar_config_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":sidecar_config",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@gflags//:gflags",
+        "@abseil-cpp//absl/strings:strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Exercises the sidecar lifecycle against a real substrate: socket mode on a
+# real bound socket, cold-path health promotion, and the shutdown sequence
+# asserted by the effects it produces rather than by the order of its log
+# labels.
+cc_test(
+    name = "sidecar_lifecycle_test",
+    srcs = [
+        "tests/sidecar_lifecycle_test.cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":pump_backoff",
+        ":sidecar_config",
+        ":sidecar_health_service",
+        ":sidecar_runtime",
+        ":sidecar_uds_bind_policy",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:braft_opnet_substrate_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_state_machine_adapter",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@folly//folly/coro:task",
+        "@googletest//:gtest_main",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "operator_sidecar_service_test",
+    srcs = ["tests/operator_sidecar_service_test.cc"],
+    deps = [
+        ":operator_sidecar_service",
+        "//lumecode/actgraph/runtime/v1/operator:operator_cc_grpc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:strings",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@grpc",
+        "@googletest//:gtest_main",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "opnet_node_control_client_test",
+    srcs = ["tests/opnet_node_control_client_test.cc"],
+    # OpenSSL (via uuid_validation) needs libm when nothing else links it.
+    linkopts = ["-lm"],
+    deps = [
+        ":opnet_node_control_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "link_ref_util_test",
+    srcs = ["tests/link_ref_util_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":link_ref_util",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_dataplane_session_test",
+    srcs = ["tests/opnet_substrate_dataplane_session_test.cc"],
+    deps = [
+        ":opnet_substrate_dataplane_session",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/coro:task",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "pump_backoff_test",
+    srcs = ["tests/pump_backoff_test.cc"],
+    deps = [
+        ":pump_backoff",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The stream-reset nackAll through the real data-plane session and stream
+# client, against scripted substrate replicas without a leader.
+cc_test(
+    name = "ack_router_stream_reset_bound_test",
+    srcs = [
+        "tests/ack_router_stream_reset_bound_test.cc",
+        # Registers the folly singletons the client's coroutine sleep needs.
+        "tests/sidecar_scatter_gather_test_main.cc",
+    ],
+    deps = [
+        ":ack_router",
+        ":delivery_buffer",
+        ":opnet_substrate_dataplane_session",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:scripted_substrate_node",
+        "@abseil-cpp//absl/status:status",
+        "@folly//folly:singleton",
+        "@folly//folly/coro:blocking_wait",
+        "@googletest//:gtest",
+    ],
+)
+
+# The delivery pump through the real data-plane session and stream client,
+# against scripted substrate replicas, across a leader loss.
+cc_test(
+    name = "delivery_pump_failover_test",
+    srcs = [
+        "tests/delivery_pump_failover_test.cc",
+        # Registers the folly singletons the client's coroutine sleep needs.
+        "tests/sidecar_scatter_gather_test_main.cc",
+    ],
+    deps = [
+        ":ack_router",
+        ":delivery_buffer",
+        ":delivery_pump",
+        ":opnet_substrate_dataplane_session",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:scripted_substrate_node",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@folly//folly:singleton",
+        "@folly//folly/coro:blocking_wait",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "delivery_pump_ack_router_test",
+    srcs = ["tests/delivery_pump_ack_router_test.cc"],
+    deps = [
+        ":ack_router",
+        ":delivery_buffer",
+        ":delivery_pump",
+        ":opnet_substrate_dataplane_session",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_queue",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/coro:task",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "port_binding_registry_bridge_producer_handle_cache_test",
+    srcs = ["tests/port_binding_registry_bridge_producer_handle_cache_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":bridge_producer_handle_cache",
+        ":port_binding_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "heartbeat_reporter_responsiveness_tracker_test",
+    srcs = ["tests/heartbeat_reporter_responsiveness_tracker_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":heartbeat_reporter",
+        ":responsiveness_tracker",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "heartbeat_reporter_log_summary_test",
+    srcs = ["tests/heartbeat_reporter_log_summary_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":heartbeat_reporter",
+        ":responsiveness_tracker",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "sidecar_scatter_gather_integration_test",
+    srcs = [
+        "tests/sidecar_scatter_gather_integration_test.cc",
+        "tests/sidecar_scatter_gather_test_main.cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":opnet_substrate_dataplane_session",
+        ":pump_backoff",
+        ":sidecar_runtime",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/operator:operator_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_snapshot_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_state_machine_adapter",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:braft_opnet_substrate_flags",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@folly//folly/coro:blocking_wait",
+        "@abseil-cpp//absl/strings:strings",
+        "@folly//folly:singleton",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@googleapis//google/rpc:status_cc_proto",
+        "@googletest//:gtest",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+# Sidecar design §9.1 and §13: two sidecars make a call end to end through a
+# real in-process substrate that requires node bind tokens; the OpNet
+# controller is a fake that follows opnet_controller.proto.
+cc_test(
+    name = "sidecar_call_integration_test",
+    srcs = [
+        "tests/sidecar_call_integration_test.cc",
+        "tests/sidecar_scatter_gather_test_main.cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":sidecar_config",
+        ":sidecar_runtime",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/operator:operator_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_snapshot_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:promise_arena",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:braft_opnet_substrate_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_state_machine_adapter",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/log:globals",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@folly//folly/coro:task",
+        "@folly//folly:singleton",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@googletest//:gtest",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+# Sidecar design §13.5: the sidecar attaches the KV stores Connect returns and
+# serves OperatorSidecar.Kv through a real in-process substrate that requires
+# node bind tokens; the OpNet controller is a fake that follows
+# opnet_controller.proto.
+cc_test(
+    name = "sidecar_kv_integration_test",
+    srcs = [
+        "tests/sidecar_kv_integration_test.cc",
+        "tests/sidecar_scatter_gather_test_main.cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":sidecar_config",
+        ":sidecar_runtime",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/operator:operator_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:braft_opnet_substrate_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_state_machine_adapter",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/log:globals",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@folly//folly:singleton",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@googletest//:gtest",
+        "@grpc",
+    ],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-config-export-registry
+data:
+  registry.yaml: |
+    exports:
+      - key: rpc_bridge.grpc_replicas
+        description: Bridge replica endpoints.
+        owner_component: rpc-bridge
+        value_type: list
+        visibility: public
+        deprecated: false
+        deprecation_message: ""
+        value: []
+      - key: cluster.id
+        description: Stable cluster UUID.
+        owner_component: cluster-manager
+        value_type: string
+        visibility: public
+        deprecated: false
+        deprecation_message: ""
+        value: not-a-uuid
+      - key: cluster.config_service.url
+        description: Stable config service URL.
+        owner_component: cluster-manager
+        value_type: string
+        visibility: public
+        deprecated: false
+        deprecation_message: ""
+        value: tcp://config-service.example:30074

@@ -1,0 +1,60 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "otlp_log_collector",
+    srcs = ["otlp_log_collector.cc"],
+    hdrs = ["otlp_log_collector.h"],
+    deps = [
+        "//third_party/grpc:cpp_runtime",
+        "@abseil-cpp//absl/status",
+        "@opentelemetry_proto//:logs_service_grpc_cc",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "log_macros",
+    hdrs = ["log_macros.h"],
+    deps = [
+        "@abseil-cpp//absl/log:absl_log",
+    ],
+)
+
+cc_library(
+    name = "absl_logging_config",
+    srcs = ["absl_logging_config.cc"],
+    hdrs = ["absl_logging_config.h"],
+    deps = [
+        ":log_macros",
+        "//third_party/grpc:cpp_runtime",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/base:no_destructor",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/log:globals",
+        "@abseil-cpp//absl/log:initialize",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/time:time",
+        "@gflags",
+        "@opentelemetry_proto//:logs_service_grpc_cc",
+    ],
+)
+
+cc_test(
+    name = "absl_logging_config_test",
+    srcs = ["tests/absl_logging_config_test.cc"],
+    deps = [
+        ":absl_logging_config",
+        ":otlp_log_collector",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/log:absl_log",
+        "@googletest//:gtest_main",
+    ],
+)

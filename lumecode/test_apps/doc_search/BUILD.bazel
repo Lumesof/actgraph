@@ -1,0 +1,731 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_proto_grpc_python//:defs.bzl", "python_proto_library")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+load(":operators.bzl", "doc_search_operator")
+
+package(default_visibility = ["//visibility:public"])
+
+# The doc_search app (APP_DESIGN.md): one sync job, `chat` calling three tool
+# operators, and a crawl loop. `index_tool`, `status_tool`, `frontier` and
+# `embed` run on the progress database.
+
+proto_library(
+    name = "doc_search_proto",
+    srcs = ["doc_search.proto"],
+)
+
+python_proto_library(
+    name = "doc_search_py_pb2",
+    protos = [":doc_search_proto"],
+    legacy_create_init = False,
+)
+
+lumesof_py_library(
+    name = "synthetic_site",
+    srcs = ["synthetic_site.py"],
+)
+
+lumesof_py_library(
+    name = "crawl_constants",
+    srcs = ["crawl_constants.py"],
+)
+
+# The GCS JSON API over httpx, shared by `fetch` and `extract`.
+lumesof_py_library(
+    name = "gcs_objects",
+    srcs = ["gcs_objects.py"],
+    requirements = [":gcs_objects_requirements.txt"],
+)
+
+# HTML to links and heading-aware chunks, for `extract`.
+lumesof_py_library(
+    name = "html_extraction",
+    srcs = ["html_extraction.py"],
+    requirements = [":extract_operator_requirements.txt"],
+)
+
+# PDF documents to heading-aware chunks, for `extract`.
+lumesof_py_library(
+    name = "pdf_extraction",
+    srcs = ["pdf_extraction.py"],
+    requirements = [":extract_operator_requirements.txt"],
+    lumesof_deps = [":html_extraction"],
+)
+
+lumesof_py_library(
+    name = "crawl_scope",
+    srcs = ["crawl_scope.py"],
+)
+
+# The address guard of every request to the web: `fetch`'s pages and
+# `frontier`'s robots.txt (APP_DESIGN.md section 2.6).
+lumesof_py_library(
+    name = "safe_http",
+    srcs = ["safe_http.py"],
+    requirements = [":safe_http_requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "robots_txt",
+    srcs = ["robots_txt.py"],
+    requirements = [":robots_txt_requirements.txt"],
+    lumesof_deps = [
+        ":crawl_constants",
+        ":safe_http",
+    ],
+)
+
+# A host's sitemaps, read by `frontier` when an index is seeded.
+lumesof_py_library(
+    name = "sitemaps",
+    srcs = ["sitemaps.py"],
+    requirements = [":robots_txt_requirements.txt"],
+    lumesof_deps = [
+        ":crawl_constants",
+        ":safe_http",
+    ],
+)
+
+# The progress database's engine: the Cloud SQL Python Connector on the
+# operator's workload connection, or a direct connection (the shape test).
+lumesof_py_library(
+    name = "progress_db",
+    srcs = ["progress_db.py"],
+    requirements = [":progress_db_requirements.txt"],
+    lumesof_deps = ["//lumesof:actgraph_lib"],
+    std_deps = ["//lumecode/crdb/schemas/doc_search_db:db_orm"],
+)
+
+lumesof_py_library(
+    name = "chat_policy",
+    srcs = ["chat_policy.py"],
+    requirements = [":requirements.txt"],
+    std_deps = [":doc_search_py_pb2"],
+)
+
+# `chat`'s model: google-genai function calling on Vertex AI (APP_DESIGN.md
+# section 2.2). `google-genai` is chat's own requirement, so only chat's lock
+# and the locks of the targets that link chat carry it.
+lumesof_py_library(
+    name = "chat_gemini",
+    srcs = ["chat_gemini.py"],
+    requirements = [
+        ":chat_gemini_requirements.txt",
+        ":requirements.txt",
+    ],
+    lumesof_deps = ["//lumesof:actgraph_lib"],
+    std_deps = [":doc_search_py_pb2"],
+)
+
+doc_search_operator(
+    name = "chat_operator",
+    lumesof_deps = [
+        ":chat_gemini",
+        ":chat_policy",
+    ],
+)
+
+doc_search_operator(
+    name = "index_tool_operator",
+    lumesof_deps = [
+        ":crawl_scope",
+        ":progress_db",
+    ],
+    std_deps = ["//lumecode/crdb/schemas/doc_search_db:db_orm"],
+)
+
+doc_search_operator(
+    name = "status_tool_operator",
+    lumesof_deps = [
+        ":crawl_scope",
+        ":progress_db",
+    ],
+    std_deps = ["//lumecode/crdb/schemas/doc_search_db:db_orm"],
+)
+
+lumesof_py_library(
+    name = "shard_format",
+    srcs = ["shard_format.py"],
+)
+
+# search_tool's index reader, embedder and ranking; its PyPI dependencies reach
+# `search_tool_operator_requirements` through this library.
+lumesof_py_library(
+    name = "search_index",
+    srcs = ["search_index.py"],
+    requirements = [":search_tool_requirements.txt"],
+    lumesof_deps = [":shard_format"],
+)
+
+doc_search_operator(
+    name = "search_tool_operator",
+    lumesof_deps = [
+        ":search_index",
+        ":synthetic_site",
+    ],
+)
+
+doc_search_operator(
+    name = "frontier_operator",
+    lumesof_deps = [
+        ":crawl_constants",
+        ":crawl_scope",
+        ":progress_db",
+        ":robots_txt",
+        ":safe_http",
+        ":sitemaps",
+    ],
+    std_deps = ["//lumecode/crdb/schemas/doc_search_db:db_orm"],
+)
+
+doc_search_operator(
+    name = "fetch_operator",
+    lumesof_deps = [
+        ":crawl_constants",
+        ":gcs_objects",
+        ":safe_http",
+        ":synthetic_site",
+    ],
+)
+
+doc_search_operator(
+    name = "extract_operator",
+    lumesof_deps = [
+        ":crawl_constants",
+        ":gcs_objects",
+        ":html_extraction",
+        ":pdf_extraction",
+        ":synthetic_site",
+    ],
+)
+
+# embed's shards and versions over the progress database and the bucket, and
+# its Vertex AI embedder; its PyPI dependencies reach
+# `embed_operator_requirements` through this library.
+lumesof_py_library(
+    name = "embed_index",
+    srcs = ["embed_index.py"],
+    requirements = [
+        ":embed_requirements.txt",
+        ":requirements.txt",
+    ],
+    lumesof_deps = [
+        ":gcs_objects",
+        ":progress_db",
+        ":shard_format",
+    ],
+    std_deps = [
+        ":doc_search_py_pb2",
+        "//lumecode/crdb/schemas/doc_search_db:db_orm",
+    ],
+)
+
+doc_search_operator(
+    name = "embed_operator",
+    lumesof_deps = [
+        ":crawl_constants",
+        ":embed_index",
+        ":gcs_objects",
+        ":progress_db",
+    ],
+)
+
+lumesof_py_library(
+    name = "doc_search_flow",
+    srcs = ["doc_search_flow.py"],
+    lumesof_deps = [
+        ":chat_operator_lib",
+        ":embed_operator_lib",
+        ":extract_operator_lib",
+        ":fetch_operator_lib",
+        ":frontier_operator_lib",
+        ":index_tool_operator_lib",
+        ":search_tool_operator_lib",
+        ":status_tool_operator_lib",
+        "//lumesof:actgraph_lib",
+    ],
+)
+
+lumesof_py_test(
+    name = "synthetic_site_test",
+    srcs = ["tests/synthetic_site_test.py"],
+    main = "tests/synthetic_site_test.py",
+    lumesof_deps = [":synthetic_site"],
+)
+
+lumesof_py_test(
+    name = "crawl_scope_test",
+    srcs = ["tests/crawl_scope_test.py"],
+    main = "tests/crawl_scope_test.py",
+    lumesof_deps = [":crawl_scope"],
+)
+
+lumesof_req_lock(
+    name = "robots_txt_test_requirements",
+    lockfile = "tests/robots_txt_test_requirements.lock",
+    requirements = [":robots_txt"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "robots_txt_test_site_packages",
+    lockfile = "tests/robots_txt_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "robots_txt_test",
+    srcs = ["tests/robots_txt_test.py"],
+    main = "tests/robots_txt_test.py",
+    # en.wikipedia.org's robots.txt, fetched 2026-11-29.
+    data = ["tests/testdata/en_wikipedia_robots.txt"],
+    lumesof_deps = [
+        ":robots_txt",
+        ":safe_http",
+    ],
+    pip_install = ":robots_txt_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "safe_http_test_requirements",
+    lockfile = "tests/safe_http_test_requirements.lock",
+    requirements = [":safe_http"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "safe_http_test_site_packages",
+    lockfile = "tests/safe_http_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "safe_http_test",
+    srcs = ["tests/safe_http_test.py"],
+    main = "tests/safe_http_test.py",
+    lumesof_deps = [":safe_http"],
+    pip_install = ":safe_http_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "sitemaps_test_requirements",
+    lockfile = "tests/sitemaps_test_requirements.lock",
+    requirements = [":sitemaps"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "sitemaps_test_site_packages",
+    lockfile = "tests/sitemaps_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "sitemaps_test",
+    srcs = ["tests/sitemaps_test.py"],
+    main = "tests/sitemaps_test.py",
+    lumesof_deps = [
+        ":robots_txt",
+        ":sitemaps",
+    ],
+    pip_install = ":sitemaps_test_site_packages",
+)
+
+# index_tool, frontier and status_tool on the in-memory progress database.
+lumesof_req_lock(
+    name = "crawl_progress_test_requirements",
+    lockfile = "tests/crawl_progress_test_requirements.lock",
+    requirements = [
+        ":embed_index",
+        ":frontier_operator_lib",
+        ":index_tool_operator_lib",
+        ":status_tool_operator_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "crawl_progress_test_site_packages",
+    lockfile = "tests/crawl_progress_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "crawl_progress_test",
+    # Launches an in-memory PostgreSQL and applies the schema's migrations.
+    timeout = "long",
+    srcs = ["tests/crawl_progress_test.py"],
+    main = "tests/crawl_progress_test.py",
+    lumesof_deps = [
+        ":crawl_scope",
+        ":embed_index",
+        ":frontier_operator_lib",
+        ":index_tool_operator_lib",
+        ":progress_db",
+        ":robots_txt",
+        ":safe_http",
+        ":sitemaps",
+        ":status_tool_operator_lib",
+        "//lumecode/crdb/schemas/doc_search_db:inmemory_db",
+    ],
+    std_deps = [
+        ":doc_search_py_pb2",
+        "//lumecode/crdb/schemas/doc_search_db:db_orm",
+    ],
+    pip_install = ":crawl_progress_test_site_packages",
+    tags = ["exclusive"],
+)
+
+lumesof_req_lock(
+    name = "chat_policy_test_requirements",
+    lockfile = "tests/chat_policy_test_requirements.lock",
+    requirements = [":chat_policy"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "chat_policy_test_site_packages",
+    lockfile = "tests/chat_policy_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "chat_policy_test",
+    srcs = ["tests/chat_policy_test.py"],
+    main = "tests/chat_policy_test.py",
+    lumesof_deps = [":chat_policy"],
+    std_deps = [":doc_search_py_pb2"],
+    pip_install = ":chat_policy_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "html_extraction_test_requirements",
+    lockfile = "tests/html_extraction_test_requirements.lock",
+    requirements = [":html_extraction"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "html_extraction_test_site_packages",
+    lockfile = "tests/html_extraction_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "html_extraction_test",
+    srcs = ["tests/html_extraction_test.py"],
+    main = "tests/html_extraction_test.py",
+    lumesof_deps = [":html_extraction"],
+    pip_install = ":html_extraction_test_site_packages",
+)
+
+# Small PDF documents built with pypdf, for the PDF tests.
+lumesof_py_library(
+    name = "pdf_fixtures",
+    srcs = ["tests/pdf_fixtures.py"],
+    requirements = [":extract_operator_requirements.txt"],
+    testonly = True,
+)
+
+lumesof_req_lock(
+    name = "pdf_extraction_test_requirements",
+    lockfile = "tests/pdf_extraction_test_requirements.lock",
+    requirements = [
+        ":pdf_extraction",
+        ":pdf_fixtures",
+    ],
+    tags = ["manual"],
+    testonly = True,
+)
+
+lumesof_pip_install(
+    name = "pdf_extraction_test_site_packages",
+    lockfile = "tests/pdf_extraction_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "pdf_extraction_test",
+    srcs = ["tests/pdf_extraction_test.py"],
+    main = "tests/pdf_extraction_test.py",
+    lumesof_deps = [
+        ":pdf_extraction",
+        ":pdf_fixtures",
+    ],
+    pip_install = ":pdf_extraction_test_site_packages",
+)
+
+# An in-memory GCS behind httpx.MockTransport, for the fetch and extract tests.
+lumesof_py_library(
+    name = "fake_gcs",
+    srcs = ["tests/fake_gcs.py"],
+    requirements = [":gcs_objects_requirements.txt"],
+    testonly = True,
+)
+
+# fetch and extract on the web: a local HTTP site over a Unix socket, the GCS
+# fake, and the two operators' handlers.
+lumesof_req_lock(
+    name = "fetch_extract_test_requirements",
+    lockfile = "tests/fetch_extract_test_requirements.lock",
+    requirements = [
+        ":extract_operator_lib",
+        ":fake_gcs",
+        ":fetch_operator_lib",
+        ":pdf_fixtures",
+    ],
+    tags = ["manual"],
+    testonly = True,
+)
+
+lumesof_pip_install(
+    name = "fetch_extract_test_site_packages",
+    lockfile = "tests/fetch_extract_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "fetch_extract_test",
+    srcs = ["tests/fetch_extract_test.py"],
+    main = "tests/fetch_extract_test.py",
+    lumesof_deps = [
+        ":crawl_constants",
+        ":extract_operator_lib",
+        ":fake_gcs",
+        ":fetch_operator_lib",
+        ":gcs_objects",
+        ":pdf_fixtures",
+        ":safe_http",
+    ],
+    std_deps = [":doc_search_py_pb2"],
+    pip_install = ":fetch_extract_test_site_packages",
+)
+
+# embed on the in-memory progress database, the GCS fake (generation
+# preconditions included) and a real google-genai client over
+# httpx.MockTransport: shards, sealing, publishing and redelivery.
+lumesof_req_lock(
+    name = "embed_test_requirements",
+    lockfile = "tests/embed_test_requirements.lock",
+    requirements = [
+        ":embed_operator_lib",
+        ":extract_operator_lib",
+        ":fake_gcs",
+        ":frontier_operator_lib",
+        ":index_tool_operator_lib",
+        ":search_index",
+        "tests/embed_test_requirements.txt",
+    ],
+    tags = ["manual"],
+    testonly = True,
+)
+
+lumesof_pip_install(
+    name = "embed_test_site_packages",
+    lockfile = "tests/embed_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "embed_test",
+    # Launches an in-memory PostgreSQL and applies the schema's migrations.
+    timeout = "long",
+    srcs = ["tests/embed_test.py"],
+    main = "tests/embed_test.py",
+    lumesof_deps = [
+        ":crawl_constants",
+        ":embed_index",
+        ":embed_operator_lib",
+        ":extract_operator_lib",
+        ":fake_gcs",
+        ":frontier_operator_lib",
+        ":gcs_objects",
+        ":index_tool_operator_lib",
+        ":progress_db",
+        ":search_index",
+        ":shard_format",
+        "//lumecode/crdb/schemas/doc_search_db:inmemory_db",
+    ],
+    std_deps = [
+        ":doc_search_py_pb2",
+        "//lumecode/crdb/schemas/doc_search_db:db_orm",
+    ],
+    pip_install = ":embed_test_site_packages",
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "shard_format_test",
+    srcs = ["tests/shard_format_test.py"],
+    main = "tests/shard_format_test.py",
+    lumesof_deps = [":shard_format"],
+)
+
+lumesof_req_lock(
+    name = "search_tool_test_requirements",
+    lockfile = "tests/search_tool_test_requirements.lock",
+    requirements = [":search_tool_operator_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "search_tool_test_site_packages",
+    lockfile = "tests/search_tool_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# search_tool over a fake GCS (httpx.MockTransport) and a fake genai client:
+# ranking, the per-version shard cache, and a missing manifest.
+lumesof_py_test(
+    name = "search_tool_test",
+    srcs = ["tests/search_tool_test.py"],
+    main = "tests/search_tool_test.py",
+    lumesof_deps = [
+        ":search_index",
+        ":search_tool_operator_lib",
+        ":shard_format",
+    ],
+    std_deps = [":doc_search_py_pb2"],
+    pip_install = ":search_tool_test_site_packages",
+)
+
+# `chat`'s agent loop and its Gemini model, against a real google-genai client
+# whose HTTP transport is `httpx.MockTransport`.
+lumesof_req_lock(
+    name = "chat_agent_test_requirements",
+    lockfile = "tests/chat_agent_test_requirements.lock",
+    requirements = [
+        ":chat_operator_lib",
+        "tests/chat_agent_test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "chat_agent_test_site_packages",
+    lockfile = "tests/chat_agent_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "chat_agent_test",
+    srcs = ["tests/chat_agent_test.py"],
+    main = "tests/chat_agent_test.py",
+    lumesof_deps = [":chat_operator_lib"],
+    std_deps = [":doc_search_py_pb2"],
+    pip_install = ":chat_agent_test_site_packages",
+)
+
+# The graph and the placeholders' helpers, without a cluster.
+lumesof_req_lock(
+    name = "doc_search_flow_test_requirements",
+    lockfile = "tests/doc_search_flow_test_requirements.lock",
+    requirements = [":doc_search_flow"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "doc_search_flow_test_site_packages",
+    lockfile = "tests/doc_search_flow_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "doc_search_flow_test",
+    srcs = ["tests/doc_search_flow_test.py"],
+    main = "tests/doc_search_flow_test.py",
+    lumesof_deps = [":doc_search_flow"],
+    std_deps = [":doc_search_py_pb2"],
+    pip_install = ":doc_search_flow_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "doc_search_shape_test_requirements",
+    lockfile = "tests/doc_search_shape_test_requirements.lock",
+    requirements = [
+        ":doc_search_flow",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_lib",
+        "tests/shape_test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "doc_search_shape_test_site_packages",
+    lockfile = "tests/doc_search_shape_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The six shape tests of APP_DESIGN.md section 8: the whole graph on the
+# standalone driver (Flow Server, substrate, sidecars, one container per
+# operator replica).
+lumesof_py_test(
+    name = "doc_search_shape_test",
+    srcs = ["tests/doc_search_shape_test.py"],
+    main = "tests/doc_search_shape_test.py",
+    # Eternal, not long: each image load and push gets 600 s, and two graph
+    # runs (one per test class) follow them.
+    timeout = "eternal",
+    # `docker`: every operator runs as a container on the host daemon, beside a
+    # `registry:2` container. `exclusive` and `memory_heavy`: a full ActGraph
+    # run, which fails under resource pressure (CI_COORDINATOR_DESIGN.md section 4).
+    tags = [
+        "docker",
+        "exclusive",
+        "memory_heavy",
+    ],
+    data = [
+        ":chat_operator_test_load",
+        ":embed_operator_test_load",
+        ":extract_operator_test_load",
+        ":fetch_operator_test_load",
+        ":frontier_operator_test_load",
+        ":index_tool_operator_test_load",
+        ":search_tool_operator_test_load",
+        ":status_tool_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+    ],
+    lumesof_deps = [
+        ":doc_search_flow",
+        "//lumecode/crdb/schemas/doc_search_db:inmemory_db",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_lib",
+    ],
+    std_deps = [
+        ":doc_search_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = ":doc_search_shape_test_site_packages",
+)
+
+# This package's customer-path sources, read by
+# `//lumecode/actgraph/runtime/v1/cluster_api:customer_paths_cluster_api_only_test`:
+# none may reach a cluster except through its cluster API. Every file kind the
+# scan reads, so the app's documents are scanned when they land here, and the
+# front end's and the setup script's.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(
+        [
+            "*.md",
+            "*.puml",
+            "*.py",
+            "*.sh",
+        ],
+        allow_empty = True,
+    ) + [
+        "//lumecode/test_apps/doc_search/frontend:customer_path_sources",
+        "//lumecode/test_apps/doc_search/setup:customer_path_sources",
+    ],
+    visibility = ["//lumecode/actgraph/runtime/v1/cluster_api:__pkg__"],
+)

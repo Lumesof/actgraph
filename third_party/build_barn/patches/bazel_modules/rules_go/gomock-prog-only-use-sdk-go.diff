@@ -1,0 +1,61 @@
+--- extras/gomock.bzl
++++ extras/gomock.bzl
+@@ -248,6 +248,7 @@
+         name = prog_bin,
+         srcs = [prog_src_out],
+         deps = [library, mockgen_model_lib],
++        pure = "on",
+         tags = ["manual"],
+     )
+     _gomock_prog_exec(
+@@ -261,23 +262,47 @@
+     )
+ 
+ def _gomock_prog_gen_impl(ctx):
++    go = go_context(ctx, include_deprecated_properties = False)
++    sdk = go.sdk
++
+     args = ["-prog_only"]
+     args.append(ctx.attr.library[GoInfo].importpath)
+     args.append(",".join(ctx.attr.interfaces))
+ 
+     cmd = ctx.file.mockgen_tool
+     out = ctx.outputs.out
++    repository_root = "external/" + ctx.attr.library.label.workspace_name
++    if not ctx.attr.library.label.workspace_name:
++        repository_root = "."
+     ctx.actions.run_shell(
+         outputs = [out],
+-        tools = [cmd],
++        inputs = depset(transitive = [sdk.tools, sdk.headers, sdk.srcs]),
++        tools = [
++            cmd,
++            sdk.go,
++        ],
++        toolchain = GO_TOOLCHAIN_LABEL,
+         command = """
+-           {cmd} {args} > {out}
++            root=$(pwd)
++            export GOROOT=$root/{goroot}
++            export PATH=$GOROOT/bin:$PATH
++            export GOPATH=$root/.gopath
++            export GOMODCACHE=$GOPATH/pkg/mod
++            export GOCACHE=$root/.gocache
++            mkdir -p $GOMODCACHE $GOCACHE
++            cd $root/{repository_root}
++            $root/{cmd} {args} > $root/{out}
+         """.format(
+-            cmd = "$(pwd)/" + cmd.path,
++            goroot = sdk.root_file.dirname,
++            repository_root = repository_root,
++            cmd = cmd.path,
+             args = " ".join(args),
+             out = out.path,
+         ),
+         mnemonic = "GoMockReflectProgOnlyGen",
++        execution_requirements = {
++            "no-sandbox": "1",
++        },
+     )
+ 
+ _gomock_prog_gen = rule(

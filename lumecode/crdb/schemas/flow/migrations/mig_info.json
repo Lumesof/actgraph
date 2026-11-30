@@ -1,0 +1,5 @@
+{
+  "dialect": "postgres",
+  "disallow_gaps": true,
+  "min_number": 1
+}

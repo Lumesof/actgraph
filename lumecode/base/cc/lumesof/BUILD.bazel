@@ -1,0 +1,30 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "lumesof",
+    srcs = ["lumesof.cc"],
+    hdrs = ["lumesof.h"],
+    deps = [
+        "//lumecode/base/cc/crypto:provider_bootstrap",
+        "//lumecode/base/cc/logging:absl_logging_config",
+        "@abseil-cpp//absl/log:globals",
+        "@gflags//:gflags",
+        "@glog//:glog",
+    ],
+)
+
+cc_test(
+    name = "lumesof_test",
+    srcs = ["tests/lumesof_test.cc"],
+    deps = [
+        ":lumesof",
+        "//lumecode/base/cc/crypto:crypto",
+        "//lumecode/base/cc/crypto:interface_core_provider",
+        "//lumecode/base/cc/crypto:provider_bootstrap",
+        "@abseil-cpp//absl/status",
+        "@googletest//:gtest_main",
+    ],
+)

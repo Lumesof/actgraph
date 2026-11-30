@@ -1,0 +1,151 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# The operator-facing credential of identity design §13, re-exported as
+# `lumesof.actgraph.Credentials`. It ships inside the `lumesof-actgraph` wheel,
+# so its dependency closure is deliberately two things: the net helpers the SDK
+# already carries, and the Security Controller's generated gRPC stubs. Nothing
+# that verifies a token is here -- the client verifies nothing -- so no
+# `cryptography` requirement enters the wheel through this edge.
+lumesof_py_library(
+    name = "credentials",
+    srcs = ["credentials.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+    ],
+)
+
+lumesof_py_test(
+    name = "credentials_test",
+    # Every test method bootstraps its own in-memory PostgreSQL behind the real
+    # Security Controller, so the suite runs past the default "medium" budget.
+    timeout = "long",
+    srcs = ["tests/credentials_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":credentials",
+        # The real Security Controller on a UNIX socket, with the real token
+        # exchange behind it. `FakeSimApi` and `FakeKubernetesApi` are the only
+        # fakes, and the projected tokens here exist only because the fake API
+        # server issued them.
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_harness_lib",
+        "//lumecode/actgraph/security_controller:custody_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        # The submission hash a capability token is bound to, so this test
+        # mints over the same digest the admitter verifies.
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        # The names `SECURITY_CONTROLLER_TARGET_DEFAULT` is built from live in
+        # the cluster framework; the library duplicates them so the wheel does
+        # not carry the manifest builder, and this test pins the equality.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        # The identity audience the harness's Security Controller is started
+        # with, which `Credentials` asks for by name.
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+    ],
+    main = "tests/credentials_test.py",
+    pip_install = "//lumecode/actgraph/security_controller:site_packages",
+    std_deps = [
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+# A workload connection's Google credential, re-exported as
+# `lumesof.actgraph.googleCredentials` (SCP design §6.6). Its PyPI needs,
+# `google-auth` and `requests`, were already in the wheel's Requires-Dist
+# (the operator library's requirements.txt), so this edge adds no distribution
+# to the SDK.
+lumesof_py_library(
+    name = "connection_credentials",
+    srcs = ["connection_credentials.py"],
+    requirements = ["requirements.txt"],
+    lumesof_deps = [
+        ":credentials",
+    ],
+)
+
+lumesof_py_test(
+    name = "connection_credentials_test",
+    # Every test method bootstraps its own in-memory PostgreSQL behind the real
+    # Security Controller, so the suite runs past the default "medium" budget.
+    timeout = "long",
+    srcs = ["tests/connection_credentials_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":connection_credentials",
+        ":credentials",
+        # The real Security Controller the SDK `Credentials` mints this
+        # workload's access token from. `FakeSimApi` and `FakeKubernetesApi`
+        # inside it, and the loopback creds.api/STS/IAM server in the test,
+        # are the only fakes.
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_harness_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+    ],
+    main = "tests/connection_credentials_test.py",
+    pip_install = ":connection_credentials_test_site_packages",
+    tags = ["exclusive"],
+)
+
+# The test's lock: the wrapper's `google-auth` and `requests`, and what the
+# Security Controller harness needs at run time, named as
+# `//lumecode/actgraph/security_controller:security_controller_requirements`
+# names it; `lumesof_deps` alone contributes nothing to a lock.
+lumesof_req_lock(
+    name = "connection_credentials_test_requirements",
+    testonly = True,
+    lockfile = "connection_credentials_test_requirements.lock",
+    requirements = [
+        ":connection_credentials",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_manager/api:client",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_harness_lib",
+        "//lumecode/actgraph/security_controller:custody_lib",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "connection_credentials_test_site_packages",
+    lockfile = "connection_credentials_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

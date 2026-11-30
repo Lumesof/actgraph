@@ -1,0 +1,97 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel/python:rules.bzl", "lumesof_pip_install", "lumesof_py_library", "lumesof_py_test", "lumesof_req_lock")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["launch_test.sh"])
+
+lumesof_py_library(
+    name = "reliability_lib",
+    srcs = [
+        "experiment.py",
+        "models.py",
+        "raft_controller.py",
+        "workloads.py",
+    ],
+    lumesof_deps = [
+        "//lumecode/test_apps/scatter_gather_smoketest:smoke_flow",
+        "//lumecode/test_apps/smoke_test:cluster_api_access",
+        "//lumecode/test_apps/smoke_test/even_odd:smoke_flow",
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+        # The operator Pod label keys, the identity-namespace label, and the
+        # container names. The harness reads operator Pods directly, in the
+        # identity namespaces it finds by that label, so it selects on exactly
+        # what the executor and the Security Controller render rather than on a
+        # restated copy that can drift into matching nothing. The cluster
+        # manifest builder is no longer needed: nothing here derives a
+        # namespace name any more.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [
+        "//lumecode/test_apps/scatter_gather_smoketest:scatter_gather_smoketest_py_pb2",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "main_lib",
+    srcs = ["main.py"],
+    lumesof_deps = [
+        ":reliability_lib",
+        "//lumecode/test_apps/smoke_test:cluster_api_access",
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+    ],
+)
+
+# The runner's lock: the SDK's closure (httpx) and the capability token
+# source's, named through the library that carries them; `lumesof_deps` alone
+# contributes nothing to a lock.
+lumesof_req_lock(
+    name = "launch_test_bin_requirements",
+    lockfile = "launch_test_bin_requirements.lock",
+    requirements = [":main_lib"],
+    tags = ["manual"],
+)
+
+lumesof_req_lock(
+    name = "reliability_test_requirements",
+    lockfile = "tests/reliability_test_requirements.lock",
+    requirements = [":main_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "reliability_test_site_packages",
+    lockfile = "tests/reliability_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "reliability_test",
+    srcs = ["tests/reliability_test.py"],
+    lumesof_deps = [":main_lib"],
+    main = "tests/reliability_test.py",
+    pip_install = ":reliability_test_site_packages",
+)
+
+sh_test(
+    name = "launch_test_wrapper_test",
+    srcs = ["tests/launch_test_wrapper_test.sh"],
+    data = [":launch_test.sh"],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "**/*.md",
+            "**/*.lock",
+        ],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1;
+
+message Result {
+  bool ok = 1;
+  string message = 2;
+}
+
+enum OperatorStatus {
+  OPERATOR_STATUS_UNSPECIFIED = 0;
+  NOT_STARTED = 1;
+  RUNNING = 2;
+  NOT_RESPONSIVE = 3;
+  DOWNLOAD_FAILED = 4;
+  LAUNCH_FAILED = 5;
+  // Operator terminated after a successful launch with a non-crash exit path.
+  PROCESS_EXITED = 6;
+  // Operator terminated after a successful launch with a crash/non-zero exit.
+  PROCESS_CRASHED = 7;
+}
+
+message OpNetPayloadType {
+  enum SerializationFormat {
+    SERIALIZATION_FORMAT_UNSPECIFIED = 0;
+    PROTO = 1;
+    JSON = 2;
+    CUSTOM = 100;
+  }
+  SerializationFormat serialization_format = 1;
+  string type_url = 2;
+}
+
+message OpNetMessage {
+  MessageContext message_context = 1;
+  OpNetPayloadType payload_type = 2;
+  bytes payload = 3;
+}
+
+message MessageContext {
+  string trace_id = 1;
+  repeated string bridge_link_refs = 2;
+  // Unix time in microseconds. Unset means no deadline.
+  optional int64 deadline_ts = 3;
+}
+
+message OpNetPort {
+  enum PortType {
+    INGRESS = 0;
+    EGRESS = 1;
+    INGRESS_BRIDGE = 2;
+    EGRESS_BRIDGE = 3;
+    SCATTER = 4;
+    GATHER = 5;
+    // Dataflow model §7.1: a CALL port is a producer on its call link's call
+    // queue, a SERVICE port a consumer on its own call queue.
+    CALL = 6;
+    SERVICE = 7;
+  }
+  string port_name = 1;
+  OpNetPayloadType payload_type = 2;
+  PortType port_type = 3;
+}
+
+message OpNetConnection {
+  string port_name = 1;
+  string link_ref = 2;
+  OpNetPort.PortType port_type = 3;
+}
+
+message OpNetConnectionStats {
+  uint64 receive_count = 1;  // cumulative
+  uint64 ack_count = 2;      // cumulative
+  uint64 nack_count = 3;     // cumulative
+  uint64 send_count = 4;     // cumulative
+  uint64 success_count = 5;  // cumulative
+  uint64 failure_count = 6;  // cumulative
+}
+
+message OpNetCtlToNodeHeartbeat {
+  Result result = 1;
+}
+
+message OpNetNodeToCtlHeartbeat {
+  map<string, OpNetConnectionStats> stats = 1;
+  map<string, bytes> usecase_stats = 2;
+  map<string, bytes> custom_stats = 3;
+  OperatorStatus operator_status = 4;
+  string operator_status_message = 5;
+}

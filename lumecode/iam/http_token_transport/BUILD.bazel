@@ -1,0 +1,27 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+# Servers across lumecode/iam, lumecode/lumesof/lore, lumecode/actgraph and
+# lumecode/platform parse the caller's `_token` Basic header through this
+# package (HTTP token transport design §2). The externalizable `lumesof` SDK
+# must not depend on it, so visibility stops at //lumecode.
+package(default_visibility = ["//lumecode:__subpackages__"])
+
+lumesof_py_library(
+    name = "basic_token",
+    srcs = ["basic_token.py"],
+    lumesof_deps = ["//lumecode/iam/common:token_contract"],
+)
+
+lumesof_py_test(
+    name = "basic_token_test",
+    srcs = ["tests/test_basic_token.py"],
+    lumesof_deps = [
+        ":basic_token",
+        "//lumecode/iam/common:token_contract",
+    ],
+    main = "tests/test_basic_token.py",
+)

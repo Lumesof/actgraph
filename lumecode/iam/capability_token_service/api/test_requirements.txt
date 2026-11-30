@@ -1,0 +1,3 @@
+# Test-only: the in-process CTS frontend the tests serve through
+# `httpx.ASGITransport`.
+fastapi

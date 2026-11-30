@@ -1,0 +1,12 @@
+# `telemetry=` (app.py turns FastAPI's native OpenTelemetry off) is new in 0.162.
+fastapi>=0.162
+uvicorn
+packaging
+opentelemetry-api
+# The Flow adapter: `FlowServerClient` is a grpclib client and the job routes
+# build its protobuf requests. `protobuf<7` for the reason
+# `//lumecode/actgraph/runtime/v1/executor:requirements.txt` gives: the
+# generated `*_pb2` modules import the Bazel-provided 6.x runtime, and a major
+# skew with the pip wheel's upb extension is fatal at import.
+grpclib
+protobuf<7

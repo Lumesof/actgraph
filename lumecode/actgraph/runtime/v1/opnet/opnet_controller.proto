@@ -1,0 +1,481 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1;
+
+import "lumecode/actgraph/runtime/v1/opnet/opnet_types.proto";
+
+message OpNetConnectionRequest {
+  string node_version = 1;
+  string node_backend = 2;
+  string node_id = 3;
+  repeated OpNetPort ports = 4;
+  // Substrate design §16: the node's bind token. A secret: never logged.
+  string node_bind_token = 5;
+}
+
+message OpNetConnectionResponse {
+  repeated OpNetConnection connections = 1;
+  repeated OpNetLinkGroupSpec link_groups = 2;
+  repeated OpNetScatterGatherLinkGroupBindingSpec scatter_gather_group_bindings = 3;
+  bool gatherer_subport_disallow_explicit_link_name = 4;
+  // Dataflow model §6.1: the KV stores the node's operator declares
+  // (`OpNetNodeCreateSpec.kv_stores`). The sidecar attaches each with the
+  // substrate's AttachKv (sidecar design §13.5).
+  repeated string kv_stores = 5;
+}
+
+message OpNetDeactivatePortRequest {
+  string node_id = 1;
+  map<string, string> closure_reasons = 2;  // key = port_name, value = closure reason
+  // Substrate design §16: the node's bind token, checked as Connect checks
+  // it. A secret: never logged.
+  string node_bind_token = 3;
+}
+
+message OpNetDeactivateAllRequest {
+  string node_id = 1;
+  string reason = 2;
+  // Substrate design §16: the node's bind token, checked as Connect checks
+  // it. A secret: never logged.
+  string node_bind_token = 3;
+}
+
+message OpNetDeactivateResponse {
+  Result result = 1;
+  map<string, Result> per_connection_status = 2; // key = port_name
+}
+
+message OpNetSendHeatbeatRequest {
+  string node_id = 1;
+  OpNetNodeToCtlHeartbeat hb = 2;
+  // Substrate design §16: the node's bind token, checked as Connect checks
+  // it. A secret: never logged.
+  string node_bind_token = 3;
+}
+
+message OpNetSendHeartbeatResponse {
+  OpNetCtlToNodeHeartbeat resp = 1;
+}
+
+message OpNetCreateControllerRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  string name = 3;
+}
+
+message OpNetCreateControllerResponse {
+  string controller_id = 1;
+  string substrate = 2;
+}
+
+message OpNetLinkCreateSpec {
+  string controller_id = 1;
+  string link_name = 2;
+  bytes payload_type = 3;
+  OpNetQueueKind queue_kind = 4;
+  OpNetLinkClass link_class = 5;
+  string parent_link_name = 6;
+  string link_group = 7;
+  string group_subport = 8;
+  bool derive_link_name = 9;
+}
+
+enum OpNetLinkClass {
+  OPNET_LINK_CLASS_UNSPECIFIED = 0;
+  OPNET_LINK_CLASS_REGULAR = 1;
+  OPNET_LINK_CLASS_GATHERER_SUBLINK = 2;
+  // Dataflow model §7.1: a call edge. Its CALL and SERVICE ports bind to it;
+  // the OpNet server creates no queue for it (the call queue is the
+  // substrate's, made by RegisterCallLink).
+  OPNET_LINK_CLASS_CALL = 3;
+}
+
+message OpNetLinkGroupSublinkSpec {
+  string subport = 1;
+  string link_name = 2;
+}
+
+message OpNetLinkGroupSpec {
+  string group_name = 1;
+  string root_link_name = 2;
+  string anchor_port_name = 3;
+  repeated OpNetLinkGroupSublinkSpec sublinks = 4;
+}
+
+message OpNetScatterGatherLinkGroupBindingSpec {
+  string scatterer_group = 1;
+  string gatherer_group = 2;
+}
+
+enum OpNetQueueKind {
+  OPNET_QUEUE_KIND_UNSPECIFIED = 0;
+  OPNET_QUEUE_KIND_STANDARD = 1;
+}
+
+enum OpNetCreateLinkStatus {
+  STATUS_UNSPECIFIED = 0;
+  CREATED = 1;
+  ALREADY_EXISTS = 2;
+  FAILED = 3;
+}
+
+message OpNetCreateLinkResult {
+  string controller_id = 1;
+  string link_name = 2;
+  string link_id = 3;
+  OpNetCreateLinkStatus status = 4;
+  string message = 5;
+  string link_ref = 6;
+  OpNetLinkClass link_class = 7;
+  string parent_link_name = 8;
+  string link_group = 9;
+  string group_subport = 10;
+  bool derive_link_name = 11;
+}
+
+message OpNetCreateLinksRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  repeated OpNetLinkCreateSpec links = 3;
+  repeated OpNetLinkGroupSpec link_groups = 4;
+  repeated OpNetScatterGatherLinkGroupBindingSpec scatter_gather_group_bindings = 5;
+}
+
+message OpNetCreateLinksResponse {
+  repeated OpNetCreateLinkResult results = 1;
+  repeated OpNetLinkGroupSpec link_groups = 2;
+  repeated OpNetScatterGatherLinkGroupBindingSpec scatter_gather_group_bindings = 3;
+}
+
+message OpNetPortCreateSpec {
+  string name = 1;
+  string kind = 2;
+  bytes payload_type = 3;
+  string link_id = 4;
+}
+
+message OpNetNodeCreateSpec {
+  string controller_id = 1;
+  string name = 2;
+  repeated OpNetPortCreateSpec ports = 3;
+  // The logical operator this node is a replica of. When set, the OpNet
+  // server binds the node to that operator's Promise namespace in the job.
+  string logical_operator_name = 4;
+  // Removed with thread heads: the state machine has no thread driver queue
+  // (substrate design, Implementation status).
+  reserved 5;
+  // Dataflow model §6.1: the KV stores the node's operator declares, from
+  // `Operator.kv_stores` of the DAG. Connect returns them to the node's
+  // sidecar, which attaches each (sidecar design §13.5).
+  repeated string kv_stores = 6;
+}
+
+message OpNetCreateNodesRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  repeated OpNetNodeCreateSpec nodes = 3;
+}
+
+// Substrate design §16: the bind token of one created node.
+message OpNetNodeBindToken {
+  string node_id = 1;
+  string node_bind_token = 2;
+}
+
+message OpNetCreateNodesResponse {
+  repeated string node_ids = 1;
+  // Substrate design §16: one entry per created node. Secrets: never logged
+  // or persisted.
+  repeated OpNetNodeBindToken node_bind_tokens = 2;
+}
+
+// Substrate design §16: the bind token of an existing node, for Flow Server to
+// relaunch it.
+message OpNetGetNodeBindTokenRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  string node_id = 3;
+}
+
+message OpNetGetNodeBindTokenResponse {
+  // A secret: never logged or persisted.
+  string node_bind_token = 1;
+}
+
+// Substrate design §15.1: one call edge of the DAG, as Flow Server registers
+// it. The callee and callers are logical operator names; the OpNet server
+// derives their Promise namespaces.
+message OpNetCallLinkRegistration {
+  string link_name = 1;
+  string callee_operator = 2;
+  string service_port = 3;
+  repeated string caller_operators = 4;
+}
+
+// Substrate design §15.1: registers the call links of a controller with the
+// substrate, from Flow Server's DAG. Flow Server calls it once every node of
+// the job exists and before any operator launches. Idempotent; a repeat that
+// differs from the recorded registration is FAILED_PRECONDITION.
+message OpNetRegisterCallLinksRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  string controller_id = 3;
+  repeated OpNetCallLinkRegistration call_links = 4;
+}
+
+message OpNetRegisterCallLinksResponse {}
+
+message OpNetDeleteNodesRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  repeated string node_ids = 3;
+}
+
+message OpNetDeleteNodesResponse {}
+
+message OpNetDestroyControllerResourcesRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  string controller_id = 3;
+}
+
+message OpNetDestroyControllerResourcesResponse {}
+
+message OpNetNodeHeartbeatRespPair {
+  string node_id = 1;
+  OpNetCtlToNodeHeartbeat resp = 2;
+}
+
+message OpNetSetHeartbeatRespRequest {
+  repeated OpNetNodeHeartbeatRespPair entries = 1;
+}
+
+message OpNetSetHeartbeatRespResponse {}
+
+message OpNetGetNumHeartbeatDeliveriesRequest {
+  repeated string node_ids = 1;
+}
+
+message OpNetNodeHeartbeatDeliveryCountPair {
+  string node_id = 1;
+  int64 delivery_count = 2;
+}
+
+message OpNetGetNumHeartbeatDeliveriesResponse {
+  repeated OpNetNodeHeartbeatDeliveryCountPair entries = 1;
+}
+
+message OpNetGetHeartbeatCountRequest {
+  repeated string node_ids = 1;
+}
+
+message OpNetNodeHeartbeatCountPair {
+  string node_id = 1;
+  int64 heartbeat_count = 2;
+}
+
+message OpNetGetHeartbeatCountResponse {
+  repeated OpNetNodeHeartbeatCountPair entries = 1;
+}
+
+message OpNetGetNodesWithoutHeartbeatsRequest {}
+
+message OpNetGetNodesWithoutHeartbeatsResponse {
+  repeated string node_ids = 1;
+}
+
+message OpNetGetNodeStatusesRequest {
+  repeated string node_ids = 1;
+}
+
+enum OpNetNodeStatusSource {
+  OPNET_NODE_STATUS_SOURCE_UNSPECIFIED = 0;
+  // The node has not produced any persisted heartbeat yet.
+  OPNET_NODE_STATUS_SOURCE_NO_HEARTBEAT = 1;
+  // Status/message were parsed successfully from the latest persisted heartbeat.
+  OPNET_NODE_STATUS_SOURCE_HEARTBEAT_PAYLOAD = 2;
+  // A heartbeat row exists, but the payload could not be parsed.
+  OPNET_NODE_STATUS_SOURCE_HEARTBEAT_PARSE_FAILURE = 3;
+}
+
+message OpNetNodeStatus {
+  string node_id = 1;
+  OperatorStatus status = 2;
+  bool has_heartbeat = 3;
+  string message = 4;
+  int64 heartbeat_unix_ms = 5;
+  int64 heartbeat_age_ms = 6;
+  OpNetNodeStatusSource status_source = 7;
+  string detail_message = 8;
+}
+
+message OpNetGetNodeStatusesResponse {
+  repeated OpNetNodeStatus entries = 1;
+}
+
+message OpNetGetSubstrateRequest {}
+
+message OpNetGetSubstrateResponse {
+  string substrate = 1;
+}
+
+message OpNetInjectMessageIntoLinkRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  string producer_handle = 3;
+  OpNetMessage message = 4;
+  // Required. The id the substrate stores the message under, chosen by the
+  // caller (the cluster API gateway or Flow Server), never by OpNet Manager.
+  // The substrate deduplicates enqueues by it, so a caller resending the same
+  // inject resends the same id. Must be a UUID string (8-4-4-4-12 hex).
+  string message_id = 5;
+}
+
+message OpNetInjectMessageIntoLinkResponse {
+  Result result = 1;
+}
+
+message OpNetGetOrCreateSyncScatterGatherHandlesRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  string controller_id = 3;
+  string injector_link_id = 4;
+  string retriever_link_id = 5;
+  string subport_name = 6;
+  int32 max_concurrency = 7;
+}
+
+message OpNetGetOrCreateSyncScatterGatherHandlesResponse {
+  string scatterer_connection_id = 1;
+  string gatherer_consumer_handle = 2;
+  string bridge_link_ref = 3;
+}
+
+message OpNetGetOrCreateInjectorProducerHandleRequest {
+  string cluster_id = 1;
+  string usecase = 2;
+  string controller_id = 3;
+  string link_id = 4;
+}
+
+message OpNetGetOrCreateInjectorProducerHandleResponse {
+  string producer_handle = 1;
+}
+
+/************** Managed hibernation (hibernation design §8, §14.1) **************/
+
+// PrepareForHibernation is one synchronous, idempotent call per (C, H, G); the
+// handle is (C, H, G) itself. The Manager sets the substrate's mutation fence,
+// then checkpoints and reads every voting replica (substrate design §5.3).
+message OpNetPrepareForHibernationRequest {
+  string cluster_id = 1;
+  string hibernation_id = 2;
+  uint64 generation = 3;
+  // The digest of Flow Server's workload receipt; logged, not checked here.
+  bytes workload_receipt_digest = 4;
+}
+
+// The facts behind OPNET_QUIESCED.
+message OpNetQuiesceReceipt {
+  // The term of the fence entry (SetMutationFence's fence_term).
+  uint64 term = 1;
+  // F: the log index at which the fence applied (F' >= F for a replay).
+  uint64 fence_index = 2;
+  // F: the fence entry is committed when SetMutationFence answers.
+  uint64 committed_index = 3;
+  // The minimum applied index the voting replicas reported.
+  uint64 applied_index = 4;
+}
+
+// One voting replica's checkpoint, as its GetReplicaStatus reported it.
+message OpNetReplicaCheckpoint {
+  string node_id = 1;
+  string claim_name = 2;
+  uint64 snapshot_index = 3;
+  bool fsync_complete = 4;
+}
+
+// The facts behind OPNET_CHECKPOINTED.
+message OpNetCheckpointReceipt {
+  // The minimum snapshot_index over the replicas; always >= F.
+  uint64 checkpoint_index = 1;
+  // SHA-256 over the canonical serialization of F and the replica entries
+  // (substrate design §5.3).
+  bytes checkpoint_digest = 2;
+  // One entry per voting replica, sorted by node_id.
+  repeated OpNetReplicaCheckpoint replicas = 3;
+}
+
+// Both receipts or none: an incomplete replica set fails the call.
+message OpNetPrepareForHibernationResponse {
+  OpNetQuiesceReceipt quiesce = 1;
+  OpNetCheckpointReceipt checkpoint = 2;
+}
+
+message OpNetResumeAfterHibernationRequest {
+  string cluster_id = 1;
+  string hibernation_id = 2;
+  uint64 generation = 3;
+  // Empty when the operation aborted before any checkpoint; logged, not
+  // checked here.
+  bytes checkpoint_digest = 4;
+  // The Flow Server step that sends the resume; logged.
+  string phase = 5;
+}
+
+message OpNetResumeReceipt {
+  // The pair was already the last cleared pair.
+  bool replayed = 1;
+  // The log index at which this CLEAR applied (ClearMutationFence's
+  // clear_index); a replay answers its own entry's index.
+  uint64 clear_index = 2;
+}
+
+// The idle midpoint checkpoint (hibernation design §5.3). Fences nothing.
+message OpNetCheckpointOpNetRequest {
+  string cluster_id = 1;
+  uint64 idle_epoch = 2;
+  // Flow Server's persisted operation identity; logged.
+  string operation_id = 3;
+}
+
+message OpNetCheckpointOpNetResponse {}
+
+/************** Service **************/
+
+service OpNetController {
+  rpc Connect (OpNetConnectionRequest) returns (OpNetConnectionResponse);
+  rpc DeactivatePort (OpNetDeactivatePortRequest) returns (OpNetDeactivateResponse);
+  rpc DeactivateAll (OpNetDeactivateAllRequest) returns (OpNetDeactivateResponse);
+  rpc SendHeartbeat (OpNetSendHeatbeatRequest) returns (OpNetSendHeartbeatResponse);
+}
+
+service OpNetManagerService {
+  rpc CreateController (OpNetCreateControllerRequest) returns (OpNetCreateControllerResponse);
+  rpc CreateLinks (OpNetCreateLinksRequest) returns (OpNetCreateLinksResponse);
+  rpc CreateNodes (OpNetCreateNodesRequest) returns (OpNetCreateNodesResponse);
+  rpc DeleteNodes (OpNetDeleteNodesRequest) returns (OpNetDeleteNodesResponse);
+  rpc DestroyControllerResources (OpNetDestroyControllerResourcesRequest) returns (OpNetDestroyControllerResourcesResponse);
+  rpc SetHeartbeatResp (OpNetSetHeartbeatRespRequest) returns (OpNetSetHeartbeatRespResponse);
+  rpc GetNumHeartbeatDeliveries (OpNetGetNumHeartbeatDeliveriesRequest) returns (OpNetGetNumHeartbeatDeliveriesResponse);
+  rpc GetHeartbeatCount (OpNetGetHeartbeatCountRequest) returns (OpNetGetHeartbeatCountResponse);
+  rpc GetNodesWithoutHeartbeats (OpNetGetNodesWithoutHeartbeatsRequest) returns (OpNetGetNodesWithoutHeartbeatsResponse);
+  rpc GetNodeStatuses (OpNetGetNodeStatusesRequest) returns (OpNetGetNodeStatusesResponse);
+  rpc GetSubstrate (OpNetGetSubstrateRequest) returns (OpNetGetSubstrateResponse);
+  rpc GetOrCreateSyncScatterGatherHandles (OpNetGetOrCreateSyncScatterGatherHandlesRequest) returns (OpNetGetOrCreateSyncScatterGatherHandlesResponse);
+  rpc GetOrCreateInjectorProducerHandle (OpNetGetOrCreateInjectorProducerHandleRequest) returns (OpNetGetOrCreateInjectorProducerHandleResponse);
+  rpc InjectMessageIntoLink (OpNetInjectMessageIntoLinkRequest) returns (OpNetInjectMessageIntoLinkResponse);
+  rpc GetNodeBindToken (OpNetGetNodeBindTokenRequest) returns (OpNetGetNodeBindTokenResponse);
+  rpc RegisterCallLinks (OpNetRegisterCallLinksRequest) returns (OpNetRegisterCallLinksResponse);
+}
+
+// Managed hibernation (hibernation design §14.1; substrate design §5.3). Served
+// only on opnet-server's dedicated hibernation port, which the cluster's
+// NetworkPolicy admits from Flow Server's pods alone: the port is how the
+// Manager knows its caller is Flow Server.
+service OpNetHibernationService {
+  rpc PrepareForHibernation (OpNetPrepareForHibernationRequest) returns (OpNetPrepareForHibernationResponse);
+  rpc ResumeAfterHibernation (OpNetResumeAfterHibernationRequest) returns (OpNetResumeReceipt);
+  rpc CheckpointOpNet (OpNetCheckpointOpNetRequest) returns (OpNetCheckpointOpNetResponse);
+}

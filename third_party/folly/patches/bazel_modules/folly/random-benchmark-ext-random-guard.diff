@@ -1,0 +1,20 @@
+--- folly/test/RandomBenchmark.cpp
++++ folly/test/RandomBenchmark.cpp
+@@ -24,7 +24,7 @@
+ #include <folly/Benchmark.h>
+ #include <folly/container/Foreach.h>
+ 
+-#if FOLLY_HAVE_EXTRANDOM_SFMT19937
++#if FOLLY_HAVE_EXTRANDOM_SFMT19937 && defined(__GLIBCXX__)
+ #include <ext/random>
+ #endif
+ 
+@@ -54,7 +54,7 @@
+   }
+ }
+ 
+-#if FOLLY_HAVE_EXTRANDOM_SFMT19937
++#if FOLLY_HAVE_EXTRANDOM_SFMT19937 && defined(__GLIBCXX__)
+ BENCHMARK(sfmt19937, n) {
+   BenchmarkSuspender braces;
+   std::random_device rd;

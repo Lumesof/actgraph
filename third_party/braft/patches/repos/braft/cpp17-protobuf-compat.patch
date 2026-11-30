@@ -1,0 +1,31 @@
+diff --git a/src/braft/replicator.cpp b/src/braft/replicator.cpp
+--- a/src/braft/replicator.cpp
++++ b/src/braft/replicator.cpp
+@@ -16,6 +16,8 @@
+ //          Wang,Yao(wangyao02@baidu.com)
+ //          Xiong,Kai(xiongkai@baidu.com)
+ 
++#include <algorithm>                        // std::shuffle
++#include <random>                           // std::mt19937
+ #include <gflags/gflags.h>                       // DEFINE_int32
+ #include <butil/unique_ptr.h>                    // std::unique_ptr
+ #include <butil/time.h>                          // butil::gettimeofday_us
+@@ -428,7 +430,7 @@
+             r->_notify_on_caught_up(EPERM, true);
+             butil::Status status;
+             status.set_error(EHIGHERTERMRESPONSE, "Leader receives higher term "
+-                    "%s from peer:%s", response->GetTypeName().c_str(), r->_options.peer_id.to_string().c_str());
++                    "%.*s from peer:%s", static_cast<int>(response->GetTypeName().size()), response->GetTypeName().data(), r->_options.peer_id.to_string().c_str());
+             r->_destroy();
+             node_impl->increase_term_to(response->term(), status);
+             node_impl->Release();
+@@ -1542,7 +1544,8 @@
+             iter = _rmap.begin();  iter != _rmap.end(); ++iter) {
+        peers.emplace_back(peerInfo(iter->first,iter->second));
+     }
+-    std::random_shuffle(peers.begin(), peers.end());
++    std::mt19937 rng(static_cast<uint32_t>(butil::gettimeofday_us()));
++    std::shuffle(peers.begin(), peers.end(), rng);
+     for (auto iter = peers.begin();  iter != peers.end(); ++iter) {
+         if (!conf.contains(iter->peer_id)) {
+             continue;

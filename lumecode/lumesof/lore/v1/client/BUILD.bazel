@@ -1,0 +1,63 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+lumesof_py_library(
+    name = "blob_uploader",
+    srcs = ["blob_uploader.py"],
+    lumesof_deps = ["//lumecode/base/python/chunking:chunker"],
+    # Declared here rather than borrowed from a consumer. This library imports httpx
+    # directly, and a binary that depended on it without its own httpx would build
+    # clean, pass every test, and die at startup on ModuleNotFoundError -- nothing
+    # before deployment reads the lock.
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "job_artifact_client",
+    srcs = ["job_artifact_client.py"],
+    lumesof_deps = [
+        ":blob_uploader",
+        # For `NetTarget.parseTarget`, which reads a `unix:///` registry target.
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/lumesof/lore/v1/core:job_artifacts",
+    ],
+    # httpx is imported directly here too; see :blob_uploader.
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "requirements",
+    lockfile = "requirements.lock",
+    requirements = [
+        ":blob_uploader",
+        ":job_artifact_client",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = ":requirements.lock",  # Do not depend on the :requirements
+    # rule. Run that rule manually, and check
+    # the generated lock file into the repo
+    # to keep things hermetic.
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "blob_uploader_test",
+    srcs = ["tests/blob_uploader_test.py"],
+    lumesof_deps = [":blob_uploader"],
+    main = "tests/blob_uploader_test.py",
+    # This package's own install, not the runtime's. Borrowing the runtime's would
+    # hide exactly the defect this declaration exists to prevent: the test would pass
+    # whether or not this library declared httpx at all.
+    pip_install = ":site_packages",
+)

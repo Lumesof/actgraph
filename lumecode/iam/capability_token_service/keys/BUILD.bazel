@@ -1,0 +1,88 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//lumecode/iam/capability_token_service:__subpackages__"])
+
+lumesof_py_library(
+    name = "jwks",
+    srcs = ["jwks.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+    ],
+    # Its own file, `cryptography` only: `jwks.py` imports nothing else, and
+    # every library that links it (the CTS client side the Security Controller
+    # verifies through, among them) inherits these requirements into its lock.
+    # `google-api-core` belongs to the signing-key provider below.
+    requirements = ["jwks_requirements.txt"],
+    # The Security Controller's test JWKS server renders with the one renderer
+    # the CTS frontend serves from, rather than restating the JWKS shape.
+    visibility = [
+        "//lumecode/actgraph/security_controller:__pkg__",
+        "//lumecode/iam/capability_token_service:__subpackages__",
+    ],
+)
+
+lumesof_py_library(
+    name = "signing_key_provider",
+    srcs = ["signing_key_provider.py"],
+    lumesof_deps = [":jwks"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "runtime",
+    srcs = ["runtime.py"],
+    lumesof_deps = [
+        ":jwks",
+        ":signing_key_provider",
+    ],
+)
+
+lumesof_req_lock(
+    name = "keys_requirements",
+    lockfile = "keys_requirements.lock",
+    requirements = [
+        # Listed explicitly, not inherited: `lumesof_deps` links a library in
+        # but contributes nothing to the lock.
+        ":jwks",
+        ":runtime",
+        ":signing_key_provider",
+        # Test-only: `parseVerificationKeys`, the cluster end of the JWKS.
+        "//lumecode/iam/capability_token_service/api:contract",
+        # Test-only: the real `SecretKeeper` the tests read through
+        # (`google-cloud-secret-manager`).
+        "//lumecode/base/python/gcp:pylib",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "keys_requirements.lock",
+    tags = ["manual"],
+)
+
+# The tests read keys through the real `SecretKeeper` over SIM's in-memory
+# Secret Manager client, and load each rendered JWKS through the CTS client's
+# `parseVerificationKeys`, the reader the Security Controller's key cache is fed
+# by and so the cluster end of the JWKS (Security Controller design §8.6).
+lumesof_py_test(
+    name = "jwks_test",
+    srcs = ["tests/test_jwks.py"],
+    lumesof_deps = [
+        ":jwks",
+        "//lumecode/iam/capability_token_service/api:contract",
+        "//lumecode/iam/common:jose_codec",
+    ],
+    main = "tests/test_jwks.py",
+    pip_install = ":site_packages",
+)

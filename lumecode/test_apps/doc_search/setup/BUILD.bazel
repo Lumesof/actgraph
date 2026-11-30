@@ -1,0 +1,125 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# Running doc_search in your own Google Cloud project (../README.md):
+# `doc_search_setup.sh up` makes what the app needs and runs `write_app_config`
+# for the front end's config and DAG; `down` removes what `up` created.
+
+exports_files(["doc_search_setup.sh"])
+
+lumesof_py_library(
+    name = "write_app_config_lib",
+    srcs = ["write_app_config.py"],
+    lumesof_deps = [
+        "//lumecode/test_apps/doc_search:doc_search_flow",
+        "//lumecode/test_apps/doc_search/frontend:frontend_lib",
+    ],
+)
+
+lumesof_req_lock(
+    name = "write_app_config_requirements",
+    lockfile = "write_app_config_requirements.lock",
+    requirements = [":write_app_config_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "write_app_config_site_packages",
+    lockfile = "write_app_config_requirements.lock",
+    tags = ["manual"],
+)
+
+# `bazel run //lumecode/test_apps/doc_search/setup:write_app_config -- --out_dir <dir> ...`
+lumesof_py_binary(
+    name = "write_app_config",
+    srcs = ["write_app_config.py"],
+    main = "write_app_config.py",
+    lumesof_deps = [":write_app_config_lib"],
+    pip_install = ":write_app_config_site_packages",
+)
+
+lumesof_req_lock(
+    name = "write_app_config_test_requirements",
+    lockfile = "tests/write_app_config_test_requirements.lock",
+    requirements = [":write_app_config_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "write_app_config_test_site_packages",
+    lockfile = "tests/write_app_config_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "write_app_config_test",
+    srcs = ["tests/write_app_config_test.py"],
+    main = "tests/write_app_config_test.py",
+    lumesof_deps = [
+        ":write_app_config_lib",
+        "//lumecode/test_apps/doc_search:doc_search_flow",
+        "//lumecode/test_apps/doc_search/frontend:frontend_lib",
+        "//lumesof:actgraph_lib",
+    ],
+    pip_install = ":write_app_config_test_site_packages",
+)
+
+# The setup script under bash against fake gcloud, lumectl, docker and bazel
+# executables that keep the project's state; `up` runs the real writer.
+lumesof_py_library(
+    name = "fake_cloud",
+    testonly = True,
+    srcs = ["tests/fake_cloud.py"],
+)
+
+lumesof_req_lock(
+    name = "doc_search_setup_test_requirements",
+    lockfile = "tests/doc_search_setup_test_requirements.lock",
+    requirements = [":write_app_config_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "doc_search_setup_test_site_packages",
+    lockfile = "tests/doc_search_setup_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "doc_search_setup_test",
+    # Seventeen runs of the script, each a few hundred fake-tool processes.
+    timeout = "long",
+    srcs = ["tests/doc_search_setup_test.py"],
+    main = "tests/doc_search_setup_test.py",
+    data = ["doc_search_setup.sh"],
+    lumesof_deps = [
+        ":fake_cloud",
+        ":write_app_config_lib",
+        "//lumecode/test_apps/doc_search:doc_search_flow",
+        "//lumecode/test_apps/doc_search/frontend:frontend_lib",
+    ],
+    std_deps = ["@rules_python//python/runfiles"],
+    pip_install = ":doc_search_setup_test_site_packages",
+)
+
+# Read through `//lumecode/test_apps/doc_search:customer_path_sources`.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(
+        [
+            "*.md",
+            "*.py",
+            "*.sh",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//lumecode/test_apps/doc_search:__pkg__"],
+)

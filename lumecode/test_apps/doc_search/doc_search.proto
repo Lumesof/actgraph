@@ -1,0 +1,280 @@
+syntax = "proto3";
+
+// This package is a wire identity, not a path, and keeps its original
+// lumecode.apps spelling even though the file now lives under
+// lumecode/test_apps. DESCRIPTOR.full_name feeds DAG port type URLs and packed
+// Any payloads, so renaming it would change every type URL the app's jobs and
+// tests carry.
+package lumecode.apps.doc_search;
+
+// The messages of APP_DESIGN.md section 3. Fields marked "placeholder" serve
+// the placeholder operators and go when the operator they serve is replaced.
+
+// ---------------------------------------------------------------------------
+// The chat turn: one ChatRequest on the job's ingress, one ChatReply on its egress.
+// ---------------------------------------------------------------------------
+
+message ChatTurn {
+  // "user" or "agent".
+  string role = 1;
+  string text = 2;
+}
+
+message ChatRequest {
+  // At most the last 20 turns, each bounded; the front end keeps the conversation.
+  repeated ChatTurn history = 1;
+  // The user's new text.
+  string message = 2;
+}
+
+message Citation {
+  string url = 1;
+  repeated string heading_path = 2;
+}
+
+message IndexProgress {
+  string index_id = 1;
+  string start_url = 2;
+  int64 pages_embedded = 3;
+  int64 pages_discovered = 4;
+  string state = 5;
+}
+
+// #8875 placeholder: what the placeholder `chat` saw while answering, so the
+// shape tests can check replay without reading logs alone.
+message PlaceholderTrace {
+  // The request's delivery message id, which keys every model turn and call.
+  string request_key = 1;
+  // The delivery attempt that produced this reply: 1, or higher after a redelivery.
+  int64 delivery_attempt = 2;
+  // Model turns and calls this activation made, and how many of each the state
+  // machine returned as already recorded (replayed) rather than new.
+  int64 model_turns = 3;
+  int64 model_turns_replayed = 4;
+  int64 calls = 5;
+  int64 calls_replayed = 6;
+  // The largest StatusResponse.calls_handled among the status results.
+  int64 status_calls_handled = 7;
+}
+
+message ChatReply {
+  // The agent's text, or a clarifying question.
+  string answer = 1;
+  repeated Citation citations = 2;
+  repeated IndexProgress progress = 3;
+  PlaceholderTrace placeholder_trace = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Tool requests and responses: one pair per SERVICE port.
+// ---------------------------------------------------------------------------
+
+message IndexRequest {
+  string start_url = 1;
+  // 0 means the default.
+  int32 max_depth = 2;
+  // 0 means the default.
+  int32 max_pages = 3;
+  // Shape-test scaffolding: hold the crawl after this depth, fetching no
+  // deeper page until a release names the index.
+  optional int32 hold_after_depth = 4;
+  // Shape-test scaffolding: when set, the request starts nothing and releases
+  // the held crawl of this index instead.
+  string release_index_id = 5;
+}
+
+message IndexResponse {
+  string index_id = 1;
+}
+
+message SearchRequest {
+  // Empty means the most recently published indexes (at most search_tool's
+  // max_cached_indexes, default 16): their hits are merged by score.
+  string index_id = 1;
+  string query = 2;
+  // 0 means the default (3); at most 5.
+  int32 top_k = 3;
+}
+
+message SearchHit {
+  string url = 1;
+  repeated string heading_path = 2;
+  double score = 3;
+  // Bounded in size.
+  string text = 4;
+}
+
+message SearchResponse {
+  // The published version searched; 0 for a search of every index.
+  int64 index_version = 1;
+  repeated SearchHit hits = 2;
+}
+
+message StatusRequest {
+  // Empty means every index.
+  string index_id = 1;
+}
+
+message IndexStatus {
+  string index_id = 1;
+  string start_url = 2;
+  string state = 3;
+  int64 pages_embedded = 4;
+  int64 pages_discovered = 5;
+  int64 published_version = 6;
+  // What else the user should know about the index, e.g. "start URL
+  // redirected to <url>" when its start page redirected and the crawl's scope
+  // moved to the target's host and directory; empty otherwise.
+  string detail = 7;
+}
+
+message StatusResponse {
+  repeated IndexStatus indexes = 1;
+  // Placeholder, read by the placeholder `chat`: how many calls this
+  // status_tool replica has handled, this one included.
+  int64 calls_handled = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Crawl messages, on regular links. References only, never page content.
+// ---------------------------------------------------------------------------
+
+// index_tool -> frontier. frontier reads the start URL and limits from the index row.
+message CrawlSeed {
+  string index_id = 1;
+  reserved 2, 3, 4;
+  reserved "start_url", "max_depth", "max_pages";
+  // Shape-test scaffolding: IndexRequest's hold, and a release of the index's
+  // held crawl in place of a new crawl.
+  optional int32 hold_after_depth = 5;
+  bool release = 6;
+}
+
+// frontier -> fetch.
+message FetchTask {
+  string index_id = 1;
+  string url = 2;
+  string url_hash = 3;
+  int32 depth = 4;
+  // The row's dispatch attempt; fetch echoes it in FetchResult.attempt.
+  int32 attempt = 5;
+}
+
+// fetch -> frontier (outcome) and fetch -> extract (page).
+message FetchResult {
+  string index_id = 1;
+  string url_hash = 2;
+  string outcome = 3;
+  // The raw page: `gs://<bucket>/indexes/<index_id>/raw/<url_hash>`, whose `url`
+  // metadata is the URL fetched: the task's (fetch follows no redirect). Under `--site synthetic` (the shape
+  // tests) a page needs no storage, so its reference is its URL.
+  string raw_page_ref = 4;
+  string content_type = 5;
+  string error = 6;
+  // Placeholder: the page's crawl depth, which the placeholder extract copies
+  // into PageLinks.depth. frontier reads the depth from the URL row.
+  int32 depth = 7;
+  // FetchTask.attempt, echoed; frontier ignores an outcome from an earlier dispatch.
+  int32 attempt = 8;
+  // Outcome REDIRECT: the target of the page's redirect, made absolute against
+  // the page's URL and without its fragment, which fetch does not follow;
+  // extract hands it to frontier as the page's one link.
+  string redirect_url = 9;
+}
+
+// extract -> frontier.
+message PageLinks {
+  string index_id = 1;
+  string url_hash = 2;
+  int32 depth = 3;
+  string outcome = 4;
+  repeated string links = 5;
+  // FetchResult.attempt, echoed; frontier ignores links from an earlier dispatch.
+  int32 attempt = 6;
+}
+
+// extract -> embed.
+message ChunkBatch {
+  string index_id = 1;
+  string url_hash = 2;
+  string url = 3;
+  string chunks_ref = 4;
+  // FetchResult.attempt, echoed; embed drops a batch from a dispatch frontier
+  // has reclaimed since.
+  int32 attempt = 5;
+}
+
+// ---------------------------------------------------------------------------
+// chat-internal: the input and output of one model turn's Promise task.
+// ---------------------------------------------------------------------------
+
+message ToolCall {
+  // The CALL port to call: the name of the function the model called.
+  string port = 1;
+  oneof request {
+    IndexRequest index = 2;
+    SearchRequest search = 3;
+    StatusRequest status = 4;
+    // The model called a function chat does not declare, or with arguments
+    // that do not parse as its request: chat issues no call and the model gets
+    // this as the function's error response.
+    string invalid = 5;
+  }
+}
+
+message ToolResult {
+  string port = 1;
+  oneof outcome {
+    IndexResponse index = 2;
+    SearchResponse search = 3;
+    StatusResponse status = 4;
+    // An APPLICATION failure of the call, as text for the next model turn.
+    string error = 5;
+  }
+}
+
+// One model turn that returned function calls, and the calls' results.
+message ModelStep {
+  // The model's response content as google-genai `Content` JSON, sent back to
+  // the model unchanged (it carries the function calls' ids and thought
+  // signatures). Empty from the scripted model.
+  string model_content_json = 1;
+  // The function calls in the order the model returned them.
+  repeated ToolCall calls = 2;
+  // One result per call, in call order.
+  repeated ToolResult results = 3;
+  // The model that made the calls (ModelTurnOutput.model); empty from the scripted model.
+  string model = 4;
+}
+
+// The model request of one turn: the transcript, the new message and every
+// earlier turn's calls and results.
+message ModelTurnInput {
+  reserved 4;
+  string request_key = 1;
+  int32 turn = 2;
+  ChatRequest request = 3;
+  repeated ModelStep steps = 5;
+  // What chat's search of the 16 most recently published indexes for the
+  // request's message found before the first model turn, without the hits
+  // below chat's `retrieval_min_score`: the model gets it as retrieved context.
+  SearchResponse retrieved = 6;
+}
+
+message ToolCalls {
+  repeated ToolCall calls = 1;
+}
+
+// The model response of one turn: function calls to make, or the answer.
+message ModelTurnOutput {
+  oneof decision {
+    ToolCalls calls = 1;
+    // The answer text; chat adds the citations and progress it gathered.
+    ChatReply reply = 2;
+  }
+  // The model's response content as google-genai `Content` JSON; empty from the scripted model.
+  string model_content_json = 3;
+  // The model that answered the turn. Its content (thought signatures included)
+  // goes back only to the same model; another one gets it rebuilt from the calls.
+  string model = 4;
+}

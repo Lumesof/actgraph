@@ -1,0 +1,1107 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_proto_grpc_python//:defs.bzl", "python_grpclib_library")
+load(
+    "//bazel/pkg:rules.bzl",
+    "lumesof_oci_image",
+    "lumesof_oci_image_publish",
+)
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+# The SDK registry push in //lumecode/sdk_artifacts consumes the image target,
+# and the cluster and Flow Server packages import the libraries, as with
+# //lumecode/actgraph/runtime/v1/flow_server.
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "security_controller_api_proto",
+    srcs = ["security_controller_api.proto"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+python_grpclib_library(
+    name = "security_controller_api_grpc",
+    legacy_create_init = False,
+    protos = [":security_controller_api_proto"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "custody_lib",
+    srcs = [
+        "custody/keys.py",
+        "custody/store.py",
+    ],
+    lumesof_deps = [
+        # Two things in `keys.py` come from the token stack rather than being
+        # restated here. It builds its CSR subject from
+        # `SECURITY_CONTROLLER_PRINCIPAL_TEMPLATE` -- it used to restate it,
+        # which made the comment in `contract.py` ("the Security Controller's
+        # own custody module builds its CSR subject from it") describe two
+        # literals that merely agreed -- and `delegationCertificateRefusal`
+        # raises `InvalidServiceTokenError`'s reasons from the same parser the
+        # minter uses, so the leaf profile has one implementation and every
+        # persist site reaches it through this library.
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/service_identity_tokens:delegation",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The `image-pull-connections` ConfigMap reader (design §8.3, "Read and
+# validation"). Standard library plus the `KubernetesApi` protocol only, so it
+# carries no PyPI requirement and adds nothing to this package's lock.
+lumesof_py_library(
+    name = "image_pull_connections_lib",
+    srcs = ["workload/image_pull_connections.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The pull-credential composer (design §8.3, "The image pull credential").
+# `health_report_lib` is for `MintedAccessToken`, the token source's result;
+# that library carries its own requirements. The mint itself, and the two
+# "not yet certified" exceptions it raises, are `lore_token_lib`'s.
+lumesof_py_library(
+    name = "pull_credential_lib",
+    srcs = ["workload/pull_credential.py"],
+    lumesof_deps = [
+        ":health_report_lib",
+        ":image_pull_connections_lib",
+        # The `image-puller` token provider the composer reads its LORe entry's
+        # token from; the mint and its failure reporting moved there.
+        ":lore_token_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The process's one `image-puller` token provider (design §8.3, "Job artifact
+# fetch", "The LORe token"), shared by the pull Secret's LORe entry and the job
+# artifact fetch. `custody_lib` and `flow_server_identity_lib` are for the two
+# "not yet certified" exceptions the mint raises.
+lumesof_py_library(
+    name = "lore_token_lib",
+    srcs = ["workload/lore_token.py"],
+    lumesof_deps = [
+        ":custody_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        "//lumecode/base/python/logging:pylib",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# `FetchJobArtifact`'s LORe request (design §8.3, "Job artifact fetch"): LORe's
+# own job artifact client, whose only PyPI need is the `httpx` this package's
+# requirements.txt already carries.
+lumesof_py_library(
+    name = "job_artifact_fetch_lib",
+    srcs = ["workload/job_artifact_fetch.py"],
+    lumesof_deps = [
+        ":lore_token_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/lumesof/lore/v1/client:job_artifact_client",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+# The registry entries through Cluster Manager's image-pull route (design §8.3,
+# "The registry entry", "Acquisition budget"): the composer's
+# `RegistryEntryProvider`, over `cluster_manager_api_lib`'s client.
+# `custody_lib` is for `IdentityMissing`, which the `image-puller` token
+# source raises before certification.
+lumesof_py_library(
+    name = "registry_entries_lib",
+    srcs = ["workload/registry_entries.py"],
+    lumesof_deps = [
+        ":cluster_manager_api_lib",
+        ":custody_lib",
+        ":health_report_lib",
+        ":image_pull_connections_lib",
+        ":pull_credential_lib",
+        "//lumecode/base/python/logging:pylib",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "workload_lib",
+    srcs = [
+        "workload/admission.py",
+        "workload/certification.py",
+        "workload/flow_server_api.py",
+        "workload/incarnations.py",
+        "workload/kubernetes_objects.py",
+        "workload/lazy_kubernetes_api.py",
+        "workload/store.py",
+        "workload/token_exchange.py",
+        "workload/trust.py",
+    ],
+    lumesof_deps = [
+        ":custody_lib",
+        # `kubernetes_objects.py` reads the ConfigMap through it once per pass.
+        ":image_pull_connections_lib",
+        # And writes the document the composer returns.
+        ":pull_credential_lib",
+        # `flow_server_api.py` serves `FetchJobArtifact` through it.
+        ":job_artifact_fetch_lib",
+        # `certification.py` imports `infrastructureIdempotencyKey` from
+        # `flow_server_identity.py` rather than restating the generation rule:
+        # two implementations of an idempotency key are two chances to disagree
+        # with the frontend. The dependency is one-way -- nothing in
+        # `flow_server_identity_lib` reaches into this library -- so it adds no
+        # cycle.
+        ":flow_server_identity_lib",
+        # `TokenMinter` and the `SimApi` contract the certifier and
+        # `incarnations.py`'s resolver call. The resolver also catches the
+        # `httpx` transport errors the SIM client does not map, from this
+        # package's requirements.txt.
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        # `admission.py` verifies capability tokens through CTS's own client
+        # side (design section 8.6, CTS design section 9): the cached verifier
+        # over the key cache, whose keys are discovered, not mounted.
+        # `flow_server_api.py` maps the cache's
+        # `CapabilityKeysUnavailableError` to UNAVAILABLE.
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:contract",
+        # `token_exchange.py` refuses a certificate persisted before the leaf
+        # profile gate existed with the same parser the minter uses, so a pod
+        # gets a retryable refusal instead of `UNKNOWN`.
+        "//lumecode/iam/service_identity_tokens:delegation",
+        # The single copy of the identity-namespace posture (design §8.2). The
+        # Security Controller renders it through this library and never holds a
+        # second copy of any policy. The library declares no PyPI requirements
+        # of its own, so linking it adds nothing to this package's lock.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        # The `KubernetesApi` protocol and its plain-value specs. The wheel this
+        # library needs comes in through the adapter below, which the binary
+        # links; this one is annotations and error types only.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        ":security_controller_api_grpc",
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "enrollment_lib",
+    srcs = ["enrollment.py"],
+    lumesof_deps = [
+        ":custody_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "health_report_lib",
+    srcs = ["health_report.py"],
+    lumesof_deps = [
+        ":custody_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/iam/service_identity_tokens:contract",
+        # The stored certificate is checked against the leaf profile with the
+        # same parser the minter uses, rather than a second copy of the rules.
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "renewal_lib",
+    srcs = ["renewal.py"],
+    lumesof_deps = [
+        ":custody_lib",
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "flow_server_identity_lib",
+    srcs = ["flow_server_identity.py"],
+    lumesof_deps = [
+        ":custody_lib",
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "cluster_manager_api_lib",
+    srcs = ["cluster_manager_api.py"],
+    requirements = ["cluster_manager_api_requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+# The origin pull of design section 6.1: the loop, the CSR and the Secret write.
+lumesof_py_library(
+    name = "origin_identity_lib",
+    srcs = ["origin_identity.py"],
+    lumesof_deps = [
+        ":cluster_manager_api_lib",
+        ":custody_lib",
+        ":health_report_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/iam/service_identity_tokens:contract",
+        # The `KubernetesApi` protocol and `Secret`; the adapter the binary
+        # links carries the wheel.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "security_controller_main_lib",
+    srcs = ["security_controller_main.py"],
+    lumesof_deps = [
+        ":cluster_manager_api_lib",
+        ":custody_lib",
+        ":image_pull_connections_lib",
+        ":pull_credential_lib",
+        ":registry_entries_lib",
+        ":enrollment_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        ":origin_identity_lib",
+        ":renewal_lib",
+        # The CTS client the key cache fetches the capability keys through
+        # (design section 8.6), with the cache and verifier it feeds.
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        "//lumecode/iam/service_identity_manager/api:client",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_tokens:contract",
+        # The token environment of design section 8.6, "Token configuration".
+        "//lumecode/iam/common:token_env",
+        ":workload_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        # The only module that talks to the official Kubernetes client, and the
+        # reason `kubernetes` has to reach this package's lock: an import that
+        # resolves in every test and not in the container is a process that
+        # dies at startup.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_client_adapter_lib",
+    ],
+    std_deps = [
+        ":security_controller_api_grpc",
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "security_controller_requirements",
+    lockfile = "security_controller_requirements.lock",
+    requirements = [
+        ":cluster_manager_api_lib",
+        ":custody_lib",
+        ":enrollment_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        ":origin_identity_lib",
+        ":registry_entries_lib",
+        ":renewal_lib",
+        ":security_controller_main_lib",
+        ":workload_lib",
+        # Listed explicitly, not inherited: `lumesof_deps` links a library in
+        # but contributes nothing to the lock, and a runtime import missing
+        # from the lock is a container that dies at startup. These are the
+        # transitive `lumesof_deps` entries that carry a requirements.txt and
+        # are not local libraries: the net and sqldb helpers, and the service
+        # identity token library, whose only PyPI need is `cryptography`.
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        # The CTS client side the binary discovers capability keys through
+        # (design section 8.6): `httpx` and `cryptography`, both already in
+        # this lock.
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:contract",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        # The Service Identity Manager API now lives outside this package, so
+        # its `httpx` (the client the binary dials SIM with) and `cryptography`
+        # (the fake the tests run against) reach this lock only by being named
+        # here.
+        "//lumecode/iam/service_identity_manager/api:client",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        # `:delegation` carries no PyPI requirement of its own beyond the
+        # `cryptography` the sibling minter and verifier already put in this
+        # lock, so listing it leaves the lockfile byte-identical. It is listed
+        # anyway, by the same convention as the two above: a lock's requirement
+        # list is meant to name every library the binary imports at run time,
+        # and a reader who has to work out that one of them was omitted because
+        # its transitive needs happened to be covered is a reader who will omit
+        # the next one that is not.
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        # The Kubernetes client wheel. Reached through `security_controller_main_lib`
+        # at run time, but `lumesof_deps` contributes nothing to a lock, so the
+        # adapter is listed here as well or the image builds, every test passes,
+        # and the container dies on `ModuleNotFoundError` at startup.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_client_adapter_lib",
+        # The job artifact fetch's LORe client: `httpx`, already in this lock.
+        "//lumecode/lumesof/lore/v1/client:job_artifact_client",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "security_controller_requirements.lock",
+    tags = ["manual"],
+    # Visible so the cluster package's contract test can import the binary
+    # module, which needs SQLAlchemy and httpx present.
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_binary(
+    name = "security_controller",
+    srcs = ["security_controller_main.py"],
+    lumesof_deps = [
+        ":security_controller_main_lib",
+    ],
+    main = "security_controller_main.py",
+    pip_install = ":site_packages",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_oci_image(
+    name = "security_controller_oci_image",
+    binary = ":security_controller",
+)
+
+lumesof_oci_image_publish(
+    name = "security_controller_oci_publish",
+    image = ":security_controller_oci_image",
+    repository_name = "lumecode-lumeflow-security_controller-security_controller_oci_image",
+)
+
+lumesof_py_library(
+    name = "capability_jwks_test_server",
+    testonly = True,
+    srcs = [
+        "tests/capability_jwks_server.py",
+        "tests/capability_keys_fixture.py",
+    ],
+    # The CTS key discovery path of design section 8.6, for tests: a minimal
+    # `GET /v1/jwks` responder on a Unix socket (no web framework, so no new
+    # PyPI requirement reaches any test lock), rendering with the CTS
+    # frontend's own renderer; and a published key set behind the real CTS key
+    # cache and verifier. The Flow Server harness starts a real Security
+    # Controller against the first.
+    lumesof_deps = [
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        "//lumecode/iam/capability_token_service/keys:jwks",
+    ],
+    visibility = [
+        "//lumecode/actgraph/cluster:__subpackages__",
+        # `cluster-api` verifies the reusable cluster capability against the
+        # same JWKS (`capability_routes_test`).
+        "//lumecode/actgraph/runtime/v1/cluster_api:__pkg__",
+        "//lumecode/actgraph/runtime/v1/flow_server:__subpackages__",
+        "//lumecode/actgraph/security_controller:__subpackages__",
+        # The SDK's and lumectl's capability tests drive that `cluster-api`.
+        "//lumecode/actgraph/lumectl:__pkg__",
+        "//lumesof:__pkg__",
+    ],
+)
+
+lumesof_py_test(
+    name = "key_custody_test",
+    srcs = ["tests/key_custody_test.py"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/iam/service_identity_tokens:delegation",
+    ],
+    main = "tests/key_custody_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "security_store_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/security_store_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":custody_lib",
+        # Origin rows are written with the key and CSR the origin pull builds.
+        ":origin_identity_lib",
+        "//lumecode/base/python/sqldb:pylib",
+    ],
+    main = "tests/security_store_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "enrollment_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/enrollment_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":custody_lib",
+        ":enrollment_lib",
+        # One suite here drives the real `Renewer`, minting with the real
+        # `ServiceIdentityTokenMinter`, across a restart of the served fake
+        # authority: the outcome of that tick is what the restart recovery is
+        # for, and it is not observable from `Enroller` alone.
+        ":health_report_lib",
+        ":renewal_lib",
+        "//lumecode/iam/service_identity_manager/api:authority_scenarios",
+        "//lumecode/iam/service_identity_manager/api:client",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        # The fake identity authority binary's app, so one suite in this file
+        # drives `Enroller` over HTTP against the same fake a `fake`-mode
+        # cluster actually talks to.
+        "//lumecode/iam/service_identity_manager/fake_authority:server",
+        "//lumecode/iam/service_identity_tokens:bootstrap",
+        "//lumecode/iam/service_identity_tokens:contract",
+        # `lumectl`'s own `fake`-mode provisioning: the keys, the PEM encoding
+        # and the bootstrap token a real deploy hands this cluster.
+        # `LumectlProvisionedAuthorityEnrollmentTest` runs every served-fake
+        # case against exactly that material.
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        "//lumecode/base/python/sqldb:pylib",
+    ],
+    main = "tests/enrollment_test.py",
+    # Its own lock rather than the binary's: serving the fake authority in a
+    # test needs fastapi and uvicorn, and the Security Controller image has no
+    # business carrying an HTTP server framework it never imports.
+    pip_install = ":enrollment_test_site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_req_lock(
+    name = "enrollment_test_requirements",
+    requirements = [
+        ":custody_lib",
+        ":enrollment_lib",
+        ":health_report_lib",
+        ":renewal_lib",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/service_identity_manager/api:client",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/iam/service_identity_manager/fake_authority:server",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "enrollment_test_site_packages",
+    lockfile = "enrollment_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "health_report_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/health_report_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    main = "tests/health_report_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "security_controller_main_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/security_controller_main_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env",
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        ":enrollment_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        ":renewal_lib",
+        ":security_controller_main_lib",
+        # The origin pull, started by `async_run` against the gateway stand-in
+        # behind `httpx.MockTransport`.
+        ":cluster_manager_api_lib",
+        ":origin_identity_lib",
+        ":origin_test_gateway",
+        # The registry entries `async_run` wires over the same client.
+        ":image_pull_connections_lib",
+        ":registry_entries_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        # The identity-objects loop is supervised like the other three, and the
+        # test drives the real manager against the real store and the fake
+        # Kubernetes API rather than asserting the wrap exists.
+        ":workload_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        # The workload API test admits a job with a token the real capability
+        # minter signed, under the key the CTS JWKS endpoint publishes to the
+        # binary's own CTS client (design section 8.6).
+        ":capability_jwks_test_server",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        # The token-exchange tests inject the only Kubernetes fake this stack
+        # allows through `async_run`'s seam, so the binary's own wiring of the
+        # exchange is what answers `MintAccessToken`. The fake itself is
+        # already listed above, for the identity-objects supervisor test.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+    ],
+    main = "tests/security_controller_main_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        ":security_controller_api_grpc",
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "renewal_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/renewal_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        ":enrollment_lib",
+        ":health_report_lib",
+        ":renewal_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    main = "tests/renewal_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "flow_server_identity_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/flow_server_identity_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        ":enrollment_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    main = "tests/flow_server_identity_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "workload_store_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/workload_store_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":custody_lib",
+        ":workload_lib",
+        "//lumecode/base/python/sqldb:pylib",
+    ],
+    main = "tests/workload_store_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "admission_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/admission_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":custody_lib",
+        ":workload_lib",
+        "//lumecode/base/python/sqldb:pylib",
+        # Keys reach admission through the real CTS client, cache and verifier
+        # (design section 8.6), over a Unix socket in the discovery suite.
+        ":capability_jwks_test_server",
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        # Admission is tested against real tokens the capability minter signed,
+        # not strings a fixture invented.
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        # Incarnations (design section 8.3) are resolved by the real resolver,
+        # authenticated with the certificate the real enroller obtained,
+        # against `FakeSimApi` or the real SIM client over a mock transport;
+        # a pre-pinning row is certified for real and its SAN read back.
+        ":enrollment_lib",
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:client",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/iam/service_identity_tokens:delegation",
+    ],
+    main = "tests/admission_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+# The shared `image-puller` token provider under two concurrent readers: one
+# mint, and no `kept` report for a token another reader just minted. DB-free.
+lumesof_py_test(
+    name = "lore_token_test",
+    srcs = ["tests/lore_token_test.py"],
+    lumesof_deps = [
+        ":health_report_lib",
+        ":lore_token_lib",
+        "//lumecode/base/python/logging:pylib",
+    ],
+    main = "tests/lore_token_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "pull_credential_test",
+    # The mint-path suite bootstraps its own in-memory PostgreSQL.
+    timeout = "long",
+    srcs = ["tests/pull_credential_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        ":cluster_manager_api_lib",
+        ":enrollment_lib",
+        ":fake_cluster_manager_api_test_server",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        ":image_pull_connections_lib",
+        ":pull_credential_lib",
+        ":registry_entries_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/http_token_transport:basic_token",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+    ],
+    main = "tests/pull_credential_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+# A fake `cluster-manager-api` image-pull route on a Unix socket (design §8.3,
+# "The registry entry"; Cluster Manager design §5.1), dialled by the real httpx
+# client through its real UDS transport. A plain asyncio responder, so no web
+# framework reaches a lock.
+lumesof_py_library(
+    name = "fake_cluster_manager_api_test_server",
+    testonly = True,
+    srcs = ["tests/fake_cluster_manager_api_server.py"],
+    requirements = ["requirements.txt"],
+)
+
+# The image-pull route's client: the request, the outcome table, the checks.
+lumesof_py_test(
+    name = "cluster_manager_api_test",
+    srcs = ["tests/cluster_manager_api_test.py"],
+    lumesof_deps = [
+        ":cluster_manager_api_lib",
+        ":fake_cluster_manager_api_test_server",
+        "//lumecode/iam/http_token_transport:basic_token",
+    ],
+    main = "tests/cluster_manager_api_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "registry_entries_test",
+    srcs = ["tests/registry_entries_test.py"],
+    lumesof_deps = [
+        ":cluster_manager_api_lib",
+        ":custody_lib",
+        ":fake_cluster_manager_api_test_server",
+        ":health_report_lib",
+        ":image_pull_connections_lib",
+        ":pull_credential_lib",
+        ":registry_entries_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/iam/http_token_transport:basic_token",
+    ],
+    main = "tests/registry_entries_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "kubernetes_objects_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/kubernetes_objects_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":custody_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        ":image_pull_connections_lib",
+        ":pull_credential_lib",
+        ":workload_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        # Real tokens from the real minter, exactly as `admission_test` does:
+        # the manager is driven through `JobAdmitter`, not around it.
+        # Admission verifies through the real CTS key cache and verifier
+        # (design section 8.6), fed in-process by the shared fixture.
+        ":capability_jwks_test_server",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        # The renderer under test, and the failing-capable fake that is the only
+        # way this stack fakes Kubernetes.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+        # Admission pins each identity (design section 8.3) through
+        # `FakeSimApi`, with the credential the real enroller obtains; the
+        # contract types are what a recreated name's wrapper answers with.
+        ":enrollment_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+    ],
+    main = "tests/kubernetes_objects_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "certification_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/certification_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        ":enrollment_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        # The answers the fake does not give -- `403 WORKLOAD_NOT_ACTIVE`, a
+        # plain `403`, a `NOT_FOUND` resolve -- come from the real SIM client
+        # over an `httpx.MockTransport`.
+        "//lumecode/iam/service_identity_manager/api:client",
+        ":workload_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        # Identities reach the certifier through real admission, which verifies
+        # a token the real capability minter signed.
+        # Admission verifies through the real CTS key cache and verifier
+        # (design section 8.6), fed in-process by the shared fixture.
+        ":capability_jwks_test_server",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+    ],
+    main = "tests/certification_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+# Every non-test Python source of this package, as data: the admission test
+# parses them to prove no `verifyServiceAccessToken` call is left (identity
+# design section 10.8, D19). `py_library` srcs alone would miss any file no
+# test-linked library lists, `security_controller_main.py` among them.
+filegroup(
+    name = "non_test_python_sources",
+    srcs = glob(
+        ["**/*.py"],
+        exclude = ["tests/**"],
+    ),
+)
+
+lumesof_py_test(
+    name = "flow_server_api_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/flow_server_api_test.py"],
+    data = [
+        ":non_test_python_sources",
+        "//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server",
+    ],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        ":enrollment_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        # The incarnation-resolution status mapping runs the real SIM client
+        # over `httpx.MockTransport`.
+        "//lumecode/iam/service_identity_manager/api:client",
+        ":workload_lib",
+        # `FetchJobArtifact`'s wire tests inject a recording fetcher of the
+        # real type over the real token provider.
+        ":job_artifact_fetch_lib",
+        ":lore_token_lib",
+        "//lumecode/base/python/sqldb:pylib",
+        # Admission verifies through the real CTS key cache and verifier
+        # (design section 8.6), fed in-process by the shared fixture; the
+        # UNAVAILABLE test fetches over the real CTS client.
+        ":capability_jwks_test_server",
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        # Real capability tokens from the real minter, and the `kid` read back
+        # off one of them rather than recomputed.
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        # The renderer the identity namespaces come from, and the only fake
+        # this stack allows for Kubernetes.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+        # The connection-refused case runs the real client and adapter.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_client_adapter_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+    ],
+    main = "tests/flow_server_api_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        ":security_controller_api_grpc",
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+lumesof_py_test(
+    name = "token_exchange_test",
+    # Each test method bootstraps its own in-memory PostgreSQL, so the suite
+    # runs well past the default "medium" 300s budget.
+    timeout = "long",
+    srcs = ["tests/token_exchange_test.py"],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        ":custody_lib",
+        ":enrollment_lib",
+        ":flow_server_identity_lib",
+        ":health_report_lib",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        ":workload_lib",
+        "//lumecode/base/python/sqldb:pylib",
+        # Identities reach the exchange through real admission, which verifies a
+        # token the real capability minter signed, and the minted token is
+        # checked with the real verifier against the fake SIM's anchor.
+        # Capability keys reach admission through the real CTS key cache and
+        # verifier (design section 8.6), fed in-process by the shared fixture.
+        ":capability_jwks_test_server",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        # The renderer the identity namespaces come from, and the only fake this
+        # stack allows for Kubernetes -- which is also the only way a projected
+        # token comes into existence here.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_api_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+    ],
+    main = "tests/token_exchange_test.py",
+    pip_install = ":site_packages",
+    std_deps = [
+        ":security_controller_api_grpc",
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+# Cluster Manager's origin routes as the Security Controller sees them over
+# HTTP, for tests: a raw ASGI app for uvicorn and an `httpx.MockTransport`
+# handler over the same request handling.
+lumesof_py_library(
+    name = "origin_test_gateway",
+    testonly = True,
+    srcs = ["tests/origin_test_gateway.py"],
+    lumesof_deps = ["//lumecode/iam/http_token_transport:basic_token"],
+    visibility = ["//lumecode/actgraph/security_controller:__subpackages__"],
+)
+
+# `origin_identity_test`'s own lock: the binary's closure plus uvicorn, which
+# serves the cluster-manager-api stand-in and never reaches the binary.
+lumesof_req_lock(
+    name = "origin_identity_test_requirements",
+    lockfile = "origin_identity_test_requirements.lock",
+    requirements = [
+        ":cluster_manager_api_lib",
+        ":custody_lib",
+        ":enrollment_lib",
+        ":health_report_lib",
+        ":origin_identity_lib",
+        "origin_identity_test_requirements.txt",
+        "//lumecode/base/python/sqldb:pylib",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/iam/service_identity_tokens:verifier",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_client_adapter_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "origin_identity_test_site_packages",
+    lockfile = "origin_identity_test_requirements.lock",
+    tags = ["manual"],
+)

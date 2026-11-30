@@ -1,0 +1,37 @@
+--- folly/test/ThreadLocalBenchmark.cpp
++++ folly/test/ThreadLocalBenchmark.cpp
+@@ -136,12 +136,20 @@
+   struct tag {};
+   folly::ThreadLocalPtr<int, tag> var;
+   folly::BenchmarkSuspender braces;
++#if defined(__cpp_lib_jthread) && __cpp_lib_jthread >= 201911L
+   std::vector<std::jthread> threads{folly::to_unsigned(FLAGS_num_threads)};
++#else
++  std::vector<std::thread> threads{folly::to_unsigned(FLAGS_num_threads)};
++#endif
+   folly::Latch prep(FLAGS_num_threads);
+   folly::Latch work(FLAGS_num_threads + 1);
+   folly::Latch done(1);
+   for (auto& th : threads) {
++#if defined(__cpp_lib_jthread) && __cpp_lib_jthread >= 201911L
+     th = std::jthread([&] {
++#else
++    th = std::thread([&] {
++#endif
+       var.reset(new int(3));
+       prep.count_down();
+       work.arrive_and_wait();
+@@ -159,6 +167,13 @@
+   }
+   folly::doNotOptimizeAway(sum);
+   done.count_down();
++#if !defined(__cpp_lib_jthread) || __cpp_lib_jthread < 201911L
++  for (auto& th : threads) {
++    if (th.joinable()) {
++      th.join();
++    }
++  }
++#endif
+ }
+ BENCHMARK_DRAW_LINE();
+ 

@@ -1,0 +1,14 @@
+# Test-only PyPI bounds for the job admission integration test lock.
+#
+# Named only on the `lumesof_req_lock`, which is a leaf and inherits to nothing,
+# so nothing here reaches a library's `Requires-Dist`.
+#
+# `protobuf<7`: the same bound `//lumecode/actgraph/runtime/v1/executor:requirements.txt`
+# and `tests/test_requirements.txt` carry, for the same reason. The generated
+# `*_pb2` modules import the Bazel-provided pure-Python protobuf runtime while
+# the upb extension comes from the pip wheel, and a major skew between the two
+# is fatal at import -- the test dies on
+# `module 'google.protobuf.message' has no attribute 'FrozenInstanceError'`
+# before any test body runs. Nothing else in this lock's inputs states the
+# bound, so regenerating without it floats protobuf to 7.
+protobuf<7

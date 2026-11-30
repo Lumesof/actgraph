@@ -1,0 +1,13 @@
+--- folly/container/test/BUILD.bazel
++++ folly/container/test/BUILD.bazel
+@@ -212,6 +212,10 @@
+     srcs = [
+         "F14SmallOverheads.cpp",
+     ],
++    linkopts = select({
++        "@platforms//os:windows": [],
++        "//conditions:default": ["-lm"],
++    }),
+     deps = [
+         "//folly/container:f14_hash",
+     ],

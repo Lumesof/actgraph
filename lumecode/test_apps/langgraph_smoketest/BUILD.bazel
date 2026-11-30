@@ -1,0 +1,281 @@
+load("@rules_oci//oci:defs.bzl", "oci_load")
+
+load("//bazel/pkg:rules.bzl", "lumesof_oci_image", "lumesof_oci_image_publish")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+_LANGGRAPH = "//lumecode/lumesof/langgraph/v1"
+
+exports_files([
+    "launch_test.sh",
+])
+
+# The operators' and the launch test's PyPI closure.
+lumesof_req_lock(
+    name = "langgraph_smoketest_requirements",
+    lockfile = "requirements.lock",
+    requirements = [
+        "requirements.txt",
+        ":langgraph_operator_lib",
+        ":launch_test_main_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = ":requirements.lock",
+    tags = ["manual"],
+)
+
+# Test only: the closure above plus `docker`.
+lumesof_req_lock(
+    name = "standalone_test_requirements",
+    lockfile = "standalone_test_requirements.lock",
+    requirements = [
+        "requirements.txt",
+        "standalone_test_requirements.txt",
+        ":langgraph_operator_lib",
+        ":smoke_flow",
+        "//lumesof:actgraph_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "standalone_test_site_packages",
+    lockfile = ":standalone_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_library(
+    name = "smoke_graph",
+    srcs = ["smoke_graph.py"],
+    lumesof_deps = [_LANGGRAPH + ":actgraph_compile"],
+)
+
+lumesof_py_library(
+    name = "entrypoint_operator_lib",
+    srcs = ["entrypoint_operator.py"],
+    lumesof_deps = ["//lumesof:actgraph_lib"],
+    std_deps = [_LANGGRAPH + ":langgraph_envelope_py_pb2"],
+)
+
+lumesof_py_binary(
+    name = "entrypoint_operator",
+    srcs = ["entrypoint_operator.py"],
+    main = "entrypoint_operator.py",
+    lumesof_deps = [":entrypoint_operator_lib"],
+    pip_install = ":site_packages",
+)
+
+lumesof_oci_image(
+    name = "entrypoint_operator_image",
+    binary = ":entrypoint_operator",
+)
+
+genrule(
+    name = "entrypoint_operator_test_repo_tags",
+    outs = ["entrypoint_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-langgraph-smoke-entrypoint:latest\\n' > $@",
+)
+
+oci_load(
+    name = "entrypoint_operator_test_load",
+    image = ":entrypoint_operator_image",
+    repo_tags = ":entrypoint_operator_test_repo_tags",
+)
+
+lumesof_oci_image_publish(
+    name = "entrypoint_operator_publish",
+    image = ":entrypoint_operator_image",
+    repository_name = "lumecode-apps-langgraph_smoketest-entrypoint_operator_image",
+)
+
+lumesof_py_library(
+    name = "langgraph_operator_lib",
+    srcs = ["langgraph_operator.py"],
+    lumesof_deps = [
+        ":smoke_graph",
+        _LANGGRAPH + ":actgraph_compile",
+        _LANGGRAPH + ":langgraph_operator",
+        "//lumesof:actgraph_lib",
+    ],
+)
+
+lumesof_py_binary(
+    name = "langgraph_operator",
+    srcs = ["langgraph_operator.py"],
+    main = "langgraph_operator.py",
+    lumesof_deps = [":langgraph_operator_lib"],
+    pip_install = ":site_packages",
+)
+
+lumesof_oci_image(
+    name = "langgraph_operator_image",
+    binary = ":langgraph_operator",
+)
+
+genrule(
+    name = "langgraph_operator_test_repo_tags",
+    outs = ["langgraph_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-langgraph-smoke-langgraph:latest\\n' > $@",
+)
+
+oci_load(
+    name = "langgraph_operator_test_load",
+    image = ":langgraph_operator_image",
+    repo_tags = ":langgraph_operator_test_repo_tags",
+)
+
+lumesof_oci_image_publish(
+    name = "langgraph_operator_publish",
+    image = ":langgraph_operator_image",
+    repository_name = "lumecode-apps-langgraph_smoketest-langgraph_operator_image",
+)
+
+lumesof_py_library(
+    name = "stream_sink_operator_lib",
+    srcs = ["stream_sink_operator.py"],
+    lumesof_deps = ["//lumesof:actgraph_lib"],
+    std_deps = [_LANGGRAPH + ":langgraph_envelope_py_pb2"],
+)
+
+lumesof_py_binary(
+    name = "stream_sink_operator",
+    srcs = ["stream_sink_operator.py"],
+    main = "stream_sink_operator.py",
+    lumesof_deps = [":stream_sink_operator_lib"],
+    pip_install = ":site_packages",
+)
+
+lumesof_oci_image(
+    name = "stream_sink_operator_image",
+    binary = ":stream_sink_operator",
+)
+
+genrule(
+    name = "stream_sink_operator_test_repo_tags",
+    outs = ["stream_sink_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-langgraph-smoke-stream-sink:latest\\n' > $@",
+)
+
+oci_load(
+    name = "stream_sink_operator_test_load",
+    image = ":stream_sink_operator_image",
+    repo_tags = ":stream_sink_operator_test_repo_tags",
+)
+
+lumesof_oci_image_publish(
+    name = "stream_sink_operator_publish",
+    image = ":stream_sink_operator_image",
+    repository_name = "lumecode-apps-langgraph_smoketest-stream_sink_operator_image",
+)
+
+lumesof_py_library(
+    name = "smoke_flow",
+    srcs = ["smoke_flow.py"],
+    lumesof_deps = [
+        ":smoke_graph",
+        _LANGGRAPH + ":graph_validation",
+        _LANGGRAPH + ":serializer",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [_LANGGRAPH + ":langgraph_envelope_py_pb2"],
+)
+
+lumesof_py_library(
+    name = "launch_test_main_lib",
+    srcs = ["launch_test_main.py"],
+    lumesof_deps = [
+        ":smoke_flow",
+        "//lumecode/test_apps/smoke_test:cluster_api_access",
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "launch_test_bin",
+    srcs = ["launch_test_main.py"],
+    main = "launch_test_main.py",
+    lumesof_deps = [":launch_test_main_lib"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "launch_test_main_test",
+    srcs = ["tests/launch_test_main_test.py"],
+    main = "tests/launch_test_main_test.py",
+    lumesof_deps = [
+        ":launch_test_main_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "smoke_flow_test",
+    srcs = ["tests/smoke_flow_test.py"],
+    main = "tests/smoke_flow_test.py",
+    lumesof_deps = [":smoke_flow"],
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "langgraph_standalone_driver_test",
+    srcs = ["tests/langgraph_standalone_driver_test.py"],
+    main = "tests/langgraph_standalone_driver_test.py",
+    # Eternal, not long: each image load and push gets 600 s, and together
+    # they can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+    # `docker`: every operator runs as a container on the host daemon, beside a
+    # `registry:2` container. `local`: none of that is reachable from a remote
+    # action. `exclusive` and `memory_heavy`: a full ActGraph run, which fails
+    # under resource pressure (CI_COORDINATOR_DESIGN.md section 4).
+    tags = [
+        "docker",
+        "exclusive",
+        "memory_heavy",
+    ],
+    data = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+        ":entrypoint_operator_test_load",
+        ":langgraph_operator_test_load",
+        ":stream_sink_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_lib",
+        ":smoke_flow",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        _LANGGRAPH + ":operator_log_lib",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [
+        _LANGGRAPH + ":langgraph_envelope_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = ":standalone_test_site_packages",
+)
+
+# This package's customer-path sources, read by
+# `//lumecode/actgraph/runtime/v1/cluster_api:customer_paths_cluster_api_only_test`:
+# none may reach a cluster except through its cluster API.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(["*.py", "*.sh"]),
+    visibility = ["//lumecode/actgraph/runtime/v1/cluster_api:__pkg__"],
+)

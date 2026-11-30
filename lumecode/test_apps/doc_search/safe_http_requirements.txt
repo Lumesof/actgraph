@@ -1,0 +1,2 @@
+# `safe_http`: guarded GETs to the public web, for `fetch` and robots.txt.
+httpx

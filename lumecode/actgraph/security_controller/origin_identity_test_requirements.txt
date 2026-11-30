@@ -1,0 +1,3 @@
+# Test-only: `origin_identity_test` serves the cluster-manager-api stand-in with
+# uvicorn over a Unix socket. It never reaches the binary.
+uvicorn

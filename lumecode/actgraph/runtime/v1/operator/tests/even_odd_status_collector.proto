@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1;
+
+message AsyncVerdictReport {
+  int64 number = 1;
+  string verdict = 2;
+  int32 port = 3;
+}
+
+message ReportVerdictRequest {
+  AsyncVerdictReport report = 1;
+}
+
+message ReportVerdictResponse {}
+
+service EvenOddStatusCollector {
+  rpc ReportVerdict(ReportVerdictRequest) returns (ReportVerdictResponse);
+}

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-config-export-registry
+data:
+  registry.yaml: |
+    {"exports":[]}

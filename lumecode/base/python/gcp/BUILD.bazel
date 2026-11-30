@@ -1,0 +1,181 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+lumesof_py_library(
+    name = "pylib",
+    # async_google_auth needs httpx, which requirements.txt does not provide;
+    # its only way in is :async_google_auth.
+    srcs = glob(
+        ["*.py"],
+        exclude = [
+            "async_google_auth.py",
+            "gcs_checkpoint_blob_store.py",
+        ],
+    ),
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "access_token_credentials",
+    srcs = ["access_token_credentials.py"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "access_token_info",
+    srcs = ["access_token_info.py"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "async_google_auth",
+    srcs = ["async_google_auth.py"],
+    # Its own narrow requirements file: httpx only, no google-auth, for the
+    # protobuf-skew reason documented on ambient_identity_token above.
+    requirements = ["async_google_auth_requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "async_google_auth_requirements",
+    lockfile = "async_google_auth_requirements.lock",
+    requirements = [
+        ":async_google_auth",
+        # google-auth and requests for the test's equality proofs only.
+        "async_google_auth_test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "async_google_auth_site_packages",
+    lockfile = ":async_google_auth_requirements.lock",  # Run the
+    # :async_google_auth_requirements rule manually and check the generated
+    # lock file into the repo to keep things hermetic.
+    tags = ["manual"],
+)
+
+lumesof_py_library(
+    name = "gcs_checkpoint_blob_store",
+    srcs = ["gcs_checkpoint_blob_store.py"],
+    lumesof_deps = ["//lumecode/base/python/blob:checkpoint_blob_store"],
+    # Its own narrow requirements file: google-cloud-storage only. The public
+    # SDK wheel depends on this target, so the package-wide file would add
+    # every google-cloud-* client to the wheel.
+    requirements = ["gcs_checkpoint_blob_store_requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "id_token_verifier",
+    srcs = ["id_token_verifier.py"],
+    # Reuses the narrow google-auth-only file for the protobuf-skew reason
+    # documented on ambient_identity_token above.
+    requirements = ["ambient_identity_token_requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "identity_token_minter",
+    srcs = ["identity_token_minter.py"],
+    lumesof_deps = [":access_token_credentials"],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "requirements",
+    lock_known_stale = {
+        "protobuf": "Lock pins protobuf==7.35.1, predating the protobuf<7 bound added with the protobuf-skew guard in #6425; the lock-refresh backlog regenerates it.",
+    },
+    lockfile = "requirements.lock",
+    requirements = [
+        ":pylib",
+        ":gcs_checkpoint_blob_store",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = ":requirements.lock",  # Do not depend on the requirements_lock
+    # rule. Run that rule manually, and check
+    # the generated lock file into the repo
+    # to keep things hermetic.
+    tags = ["manual"],
+)
+
+# An in-memory Secret Manager client for tests of `SecretKeeper` and of the
+# tools built on it; the client is the seam, so `SecretKeeper` runs for real.
+lumesof_py_library(
+    name = "secret_manager_fakes",
+    testonly = True,
+    srcs = ["tests/fakes.py"],
+    requirements = ["requirements.txt"],
+    visibility = ["//lumecode:__subpackages__"],
+)
+
+# ---- Tests ----
+
+lumesof_py_test(
+    name = "secret_keeper_test",
+    srcs = ["tests/secret_keeper_test.py"],
+    lumesof_deps = [
+        ":pylib",
+        ":secret_manager_fakes",
+    ],
+    main = "tests/secret_keeper_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "access_token_credentials_test",
+    srcs = ["tests/access_token_credentials_test.py"],
+    lumesof_deps = [":access_token_credentials"],
+    main = "tests/access_token_credentials_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "access_token_info_test",
+    srcs = ["tests/access_token_info_test.py"],
+    lumesof_deps = [":access_token_info"],
+    main = "tests/access_token_info_test.py",
+)
+
+lumesof_py_test(
+    name = "identity_token_minter_test",
+    srcs = ["tests/identity_token_minter_test.py"],
+    lumesof_deps = [
+        ":access_token_credentials",
+        ":identity_token_minter",
+    ],
+    main = "tests/identity_token_minter_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "id_token_verifier_test",
+    srcs = ["tests/id_token_verifier_test.py"],
+    lumesof_deps = [":id_token_verifier"],
+    main = "tests/id_token_verifier_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "async_google_auth_test",
+    srcs = ["tests/async_google_auth_test.py"],
+    lumesof_deps = [":async_google_auth"],
+    main = "tests/async_google_auth_test.py",
+    pip_install = ":async_google_auth_site_packages",
+)

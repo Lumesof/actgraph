@@ -1,0 +1,45 @@
+load("//bazel/litgen:rules.bzl", "lumesof_litgen_bindings")
+load("//bazel/python:rules.bzl", "lumesof_pip_install", "lumesof_py_binary", "lumesof_py_test", "lumesof_req_lock")
+
+exports_files([
+    "rules.bzl",
+])
+
+lumesof_req_lock(
+    name = "requirements",
+    lockfile = "requirements.lock",
+    requirements = ["requirements.txt"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = ":requirements.lock", # Do not depend on the requirements_lock
+                                     # rule. Run that rule manually, and check
+                                     # the generated lock file into the repo
+                                     # to keep things hermetic.
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "litgen_codegen",
+    srcs = ["litgen_codegen.py"],
+    main = "litgen_codegen.py",
+    pip_install = ":site_packages",
+    python_version = "PY3",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_litgen_bindings(
+    name = "sample_bindings",
+    headers = ["tests/sample_api.h"],
+    module_name = "sample_api",
+)
+
+lumesof_py_test(
+    name = "litgen_codegen_test",
+    srcs = ["tests/litgen_codegen_test.py"],
+    main = "tests/litgen_codegen_test.py",
+    data = [":sample_bindings"],
+    std_deps = ["@rules_python//python/runfiles"],
+)

@@ -1,0 +1,7 @@
+google-auth
+google-cloud-artifact-registry
+google-cloud-compute
+google-cloud-container
+google-cloud-iam
+google-cloud-resource-manager
+google-cloud-service-usage

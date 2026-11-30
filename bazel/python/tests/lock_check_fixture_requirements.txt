@@ -1,0 +1,8 @@
+# Fixture for the lock freshness check. The committed lock beside this file
+# pins protobuf==7.35.1, which this bound rejects, so the generated
+# lock_check_fixture_requirements_lock_check target only passes while protobuf
+# is named in lock_known_stale. That is all this fixture proves: the macro, the
+# flattening action and the checker running end to end over a real lock. With
+# one distribution in the closure it cannot show per-distribution behaviour;
+# lock_check_test covers that.
+protobuf<7

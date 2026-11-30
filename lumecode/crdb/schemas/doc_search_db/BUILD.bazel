@@ -1,0 +1,84 @@
+# doc_search progress database (PostgreSQL dialect).
+#
+# Control state for the doc_search app: indexes, the URL frontier and embedding
+# shards. It has no Lumesof instance: it lives in the customer's Cloud SQL, and
+# the app's front end applies these migrations at deploy time.
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+load(
+    "//bazel/sql:rules.bzl",
+    "sql_inmemory_db_py_lib",
+    "sqlalchemy_orm",
+)
+
+filegroup(
+    name = "migration_files",
+    srcs = glob(
+        [
+            "migrations/*.sql",
+            "migrations/atlas*.sum",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "mig_info_file",
+    srcs = ["migrations/mig_info.json"],
+    visibility = ["//visibility:public"],
+)
+
+sqlalchemy_orm(
+    name = "db_orm",
+    dialect = "postgres",
+    mig_info_file = ":mig_info_file",
+    migration_files = [":migration_files"],
+    visibility = ["//visibility:public"],
+)
+
+sql_inmemory_db_py_lib(
+    name = "inmemory_db",
+    class_name = "InmemoryDocSearchDb",
+    dialect = "postgres",
+    mig_info_file = ":mig_info_file",
+    migration_files = [":migration_files"],
+    module_path = "lumecode.crdb.schemas.doc_search_db.inmemory_db",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "doc_search_db_inmemory_db_orm_test_requirements",
+    lockfile = "tests/doc_search_db_inmemory_db_orm_test_requirements.lock",
+    requirements = [
+        "//lumecode/base/python/sqldb:pylib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "doc_search_db_inmemory_db_orm_test_site_packages",
+    lockfile = "tests/doc_search_db_inmemory_db_orm_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "doc_search_db_inmemory_db_orm_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/doc_search_db_inmemory_db_orm_test.py"],
+    lumesof_deps = [
+        ":inmemory_db",
+        "//lumecode/base/python/sqldb:pylib",
+    ],
+    main = "tests/doc_search_db_inmemory_db_orm_test.py",
+    pip_install = ":doc_search_db_inmemory_db_orm_test_site_packages",
+    std_deps = [
+        ":db_orm",
+    ],
+    tags = ["exclusive"],
+)

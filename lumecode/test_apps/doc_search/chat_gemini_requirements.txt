@@ -1,0 +1,5 @@
+# `chat`'s model client: Gemini on Vertex AI, natively async, taking the
+# workload connection's credential (APP_DESIGN.md section 7).
+google-genai
+# The credential type `async_vertexClient` takes and the refresh errors it classifies.
+google-auth

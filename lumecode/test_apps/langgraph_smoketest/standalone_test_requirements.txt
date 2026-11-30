@@ -1,0 +1,5 @@
+# Test-only PyPI requirements of `langgraph_standalone_driver_test`, named only
+# on its lock. `docker`: `StandaloneGraphTestDriver` runs the operator
+# containers on the host daemon.
+docker
+protobuf<7

@@ -1,0 +1,106 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel/python:rules.bzl",
+     "lumesof_pip_install",
+     "lumesof_py_binary",
+     "lumesof_py_library",
+     "lumesof_req_lock")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "cluster_api_port_forward.sh",
+    "deploy_cluster.sh",
+    "demo_requirements.lock",
+    "manage_gke_cluster.sh",
+    "manage_local_cluster.sh",
+    "run_cluster_smoke_tests.sh",
+    "smoke_test.sh",
+    "validate_local_cluster_flow.sh",
+    "verify_structured_logs_e2e.sh",
+])
+
+# The structured-log check needs a live cluster to do its real job, so nothing
+# can run it in CI end to end. Its *assertions* need no cluster at all, and it
+# was exactly those that rotted unnoticed against Deployments that had been
+# deleted. This test drives the collection and assertion stages against a fake
+# kubectl and requires each one to fail on the input it exists to reject.
+sh_test(
+    name = "verify_structured_logs_e2e_test",
+    srcs = ["tests/verify_structured_logs_e2e_test.sh"],
+    data = [
+        "cluster_api_port_forward.sh",
+        "verify_structured_logs_e2e.sh",
+    ],
+)
+
+lumesof_req_lock(
+    name = "demo_requirements",
+    lockfile = "demo_requirements.lock",
+    lock_known_stale = {
+        "protobuf": "Lock pins protobuf==7.34.0, predating the protobuf<7 bound added with the protobuf-skew guard in #6425; the lock-refresh backlog regenerates it.",
+    },
+    requirements = [
+        ":requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_py_library(
+    name = "demo_lib",
+    srcs = ["demo_main.py"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+    ],
+    lumesof_deps = [
+        "//lumecode/test_apps/smoke_test:cluster_api_access",
+        "//lumecode/test_apps/smoke_test/even_odd:smoke_flow",
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+        # `ClusterApiError`, which `main` formats.
+        "//lumesof:actgraph_lib",
+    ],
+)
+
+# The demo's own lock, not `demo_requirements.lock`: that one also installs
+# the scatter-gather operator images (`//lumecode/test_apps/smoke_test:smoke_test_site_packages`),
+# which must not move with the demo, and lacks the SDK's httpx.
+lumesof_req_lock(
+    name = "demo_bin_requirements",
+    lockfile = "demo_bin_requirements.lock",
+    requirements = [":demo_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "demo_bin_site_packages",
+    lockfile = "demo_bin_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "demo_bin",
+    srcs = ["demo_main.py"],
+    main = "demo_main.py",
+    lumesof_deps = [":demo_lib"],
+    pip_install = ":demo_bin_site_packages",
+)
+
+# This package's customer-path sources, read by
+# `//lumecode/actgraph/runtime/v1/cluster_api:customer_paths_cluster_api_only_test`:
+# none may reach a cluster except through its cluster API.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(["*.py", "*.sh", "*.md"]),
+    visibility = ["//lumecode/actgraph/runtime/v1/cluster_api:__pkg__"],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

@@ -1,0 +1,4 @@
+# The cnpg-operator plan step parses CloudNativePG's vendored release manifest
+# (third_party_manifests/cnpg/) with PyYAML's safe loader
+# (CLUSTER_SHAPES_DESIGN.md section 3.4). Same bound as the shape loader's.
+PyYAML>=6.0,<7

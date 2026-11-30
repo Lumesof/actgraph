@@ -1,0 +1,11 @@
+--- folly/container/test/BUILD.bazel
++++ folly/container/test/BUILD.bazel
+@@ -249,6 +249,8 @@
+     target_compatible_with = select({
+         # Test relies on char_traits<int>, which isn't available on Mac.
+         "@platforms//os:macos": ["@platforms//:incompatible"],
++        # This also fails with libc++ on Linux in this toolchain.
++        "@platforms//os:linux": ["@platforms//:incompatible"],
+         "//conditions:default": [],
+     }),
+     deps = [

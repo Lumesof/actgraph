@@ -1,0 +1,109 @@
+syntax = "proto3";
+
+// The messages on the LangGraph operator's ports (LangGraph design §2).
+package lumesof.langgraph.v1;
+
+// One value as the package's strict serializer writes it: the `(type, data)`
+// pair `dumps_typed` returns. Decoding needs both, so the type is never dropped.
+message LangGraphValue {
+  string type = 1;
+  bytes data = 2;
+}
+
+// Starts or resumes a thread on the `request` port. A resume names its
+// interrupts by id in `command.resume`; the thread's state decides the rest
+// (LangGraph design §6).
+message LangGraphRequest {
+  // `generation` and `checkpoint_id` were the thread-head generation and the
+  // fork base; the first tier keeps the latest checkpoint only.
+  reserved 5, 6;
+  reserved "generation", "checkpoint_id";
+
+  string thread_id = 1;
+  string checkpoint_ns = 2;
+  oneof body {
+    // Input that starts or continues the thread.
+    LangGraphValue input = 3;
+    // A LangGraph Command(resume=, update=, goto=) as data.
+    LangGraphCommand command = 4;
+  }
+}
+
+message LangGraphCommand {
+  // Present when the command resumes the thread, even when the value is None.
+  LangGraphValue resume = 1;
+  LangGraphValue update = 2;
+  repeated string goto = 3;
+}
+
+enum LangGraphReplyStatus {
+  LANGGRAPH_REPLY_STATUS_UNSPECIFIED = 0;
+  LANGGRAPH_REPLY_STATUS_COMPLETED = 1;
+  LANGGRAPH_REPLY_STATUS_INTERRUPTED = 2;
+  LANGGRAPH_REPLY_STATUS_FAILED = 3;
+}
+
+enum LangGraphErrorCode {
+  LANGGRAPH_ERROR_CODE_UNSPECIFIED = 0;
+  LANGGRAPH_ERROR_CODE_CONFLICT = 1;
+  LANGGRAPH_ERROR_CODE_CANCELLED = 2;
+  LANGGRAPH_ERROR_CODE_GRAPH_HASH_MISMATCH = 3;
+  LANGGRAPH_ERROR_CODE_INVALID_REQUEST = 4;
+  LANGGRAPH_ERROR_CODE_TASK_FAILED = 5;
+  LANGGRAPH_ERROR_CODE_UNIMPLEMENTED = 6;
+  LANGGRAPH_ERROR_CODE_INTERNAL = 7;
+}
+
+// The one reply a request gets on the `reply` port, sent when the run stops.
+message LangGraphReply {
+  string thread_id = 1;
+  // The thread record's KV version at the run's claim; 0 for a request refused
+  // before a claim.
+  uint64 generation = 2;
+  string checkpoint_id = 3;
+  LangGraphReplyStatus status = 4;
+  oneof body {
+    LangGraphValue output = 5;
+    LangGraphInterrupts interrupts = 6;
+    LangGraphError error = 7;
+  }
+}
+
+message LangGraphInterrupts {
+  repeated LangGraphInterrupt items = 1;
+}
+
+message LangGraphInterrupt {
+  string id = 1;
+  LangGraphValue value = 2;
+}
+
+message LangGraphError {
+  LangGraphErrorCode code = 1;
+  string message = 2;
+  LangGraphValue detail = 3;
+}
+
+// An observational record on the optional `stream` port (LangGraph design §13).
+// `(thread_id, claim_version, sequence)` names the record: `claim_version` is
+// the thread record's KV version at the run's claim, the reply's
+// `generation`, and `sequence` counts from 0 in each claim. Readers order by
+// `(claim_version, sequence)`. The last record of a run carries `terminal`,
+// the status of the run's reply.
+message LangGraphStreamRecord {
+  // `debug` repeated the checkpoint and task events in task finish order.
+  reserved 8;
+  reserved "debug";
+
+  string thread_id = 1;
+  uint64 claim_version = 2;
+  uint64 sequence = 3;
+  oneof body {
+    LangGraphValue values = 4;
+    LangGraphValue updates = 5;
+    LangGraphValue checkpoint_event = 6;
+    LangGraphValue task_event = 7;
+    LangGraphReplyStatus terminal = 9;
+    LangGraphValue custom = 10;
+  }
+}

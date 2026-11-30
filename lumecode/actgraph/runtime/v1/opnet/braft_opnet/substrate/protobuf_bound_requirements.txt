@@ -1,0 +1,9 @@
+# The protobuf major bound for this package's `lumesof_req_lock` targets.
+#
+# Named only on `lumesof_req_lock` targets and on no `lumesof_py_library`, so it
+# never propagates through `lumesof_deps` into a published wheel. A locked
+# target puts a pip `google/protobuf` on `sys.path` beside the Bazel one, and
+# two majors in one runfiles fail on the first proto import. See
+# `//lumecode/actgraph/runtime/v1/opnet:protobuf_bound_requirements.txt`, which
+# this copies.
+protobuf<7

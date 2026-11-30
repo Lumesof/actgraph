@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine;
+
+message QueueMessage {
+  string message_id = 1;
+  bytes payload = 2;
+  optional string trace_id = 3;
+  // Unix time in microseconds after which the queue drops the message instead
+  // of delivering it. Unset means no deadline.
+  optional int64 deadline_unix_micros = 4;
+  // Deliveries attempted so far. The queue owns this value; enqueue resets it
+  // to 0.
+  uint32 attempt_count = 5;
+}

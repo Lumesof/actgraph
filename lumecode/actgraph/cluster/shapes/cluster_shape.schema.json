@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shapes.lumesof.dev/v1/cluster_shape.schema.json",
+  "title": "ClusterShape shapes.lumesof.dev/v1",
+  "description": "The structural schema of shapes.lumesof.dev/v1 (CLUSTER_SHAPE_SCHEMA_DESIGN.md sections 4 and 8, layer 2). Closed everywhere except the keyed spec.variables and spec.extensions maps. A reference-capable leaf accepts any scalar here; its semantic type, and whether a reference names a compatible declaration or a registered provider symbol, is layer 3's (cluster_shape.py). From MVP launch on this schema never changes; a change is a new apiVersion with a schema of its own (section 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "shapes.lumesof.dev/v1"},
+    "kind": {"const": "ClusterShape"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "description": {"type": "string"}
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["controlPool", "opnet", "flowDb", "operators", "components", "images"],
+      "properties": {
+        "variables": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[A-Z][A-Z0-9_]{0,63}$"},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "value"],
+            "properties": {
+              "type": {
+                "enum": [
+                  "string",
+                  "boolean",
+                  "integer",
+                  "cpuQuantity",
+                  "memoryQuantity",
+                  "storageQuantity",
+                  "ociImage",
+                  "machineType",
+                  "gpuType",
+                  "cpuManagerPolicy",
+                  "opnetQuorum",
+                  "flowDbProfile",
+                  "duration"
+                ]
+              },
+              "value": {"$ref": "#/$defs/scalar"}
+            }
+          }
+        },
+        "controlPool": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["machineType", "zones", "nodesPerZone"],
+          "properties": {
+            "machineType": {"$ref": "#/$defs/scalar"},
+            "zones": {"$ref": "#/$defs/scalar"},
+            "nodesPerZone": {"$ref": "#/$defs/scalar"},
+            "kubelet": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cpuManagerPolicy": {"$ref": "#/$defs/scalar"}
+              }
+            }
+          }
+        },
+        "opnet": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["quorum"],
+          "properties": {
+            "quorum": {"$ref": "#/$defs/scalar"},
+            "timing": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "reconnectAttemptDeadline": {"$ref": "#/$defs/scalar"},
+                "deliveryLease": {"$ref": "#/$defs/scalar"}
+              }
+            }
+          }
+        },
+        "flowDb": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["profile", "storage"],
+          "properties": {
+            "profile": {"$ref": "#/$defs/scalar"},
+            "storage": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["size"],
+              "properties": {
+                "size": {"$ref": "#/$defs/scalar"}
+              }
+            }
+          }
+        },
+        "operators": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["autoProvisioning", "defaultResources"],
+          "properties": {
+            "autoProvisioning": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["maxCpu", "maxMemory"],
+              "properties": {
+                "maxCpu": {"$ref": "#/$defs/scalar"},
+                "maxMemory": {"$ref": "#/$defs/scalar"}
+              }
+            },
+            "defaultResources": {"$ref": "#/$defs/resourceRequirements"},
+            "gpus": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "maxCount"],
+                "properties": {
+                  "type": {"$ref": "#/$defs/scalar"},
+                  "maxCount": {"$ref": "#/$defs/scalar"}
+                }
+              }
+            }
+          }
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "opnetSubstrate",
+            "flowDb",
+            "flowServer",
+            "opnetManager",
+            "clusterApiGateway",
+            "executorControl",
+            "configQuery",
+            "securityController"
+          ],
+          "properties": {
+            "opnetSubstrate": {"$ref": "#/$defs/resourceRequirements"},
+            "flowDb": {"$ref": "#/$defs/resourceRequirements"},
+            "flowServer": {"$ref": "#/$defs/resourceRequirements"},
+            "opnetManager": {"$ref": "#/$defs/resourceRequirements"},
+            "clusterApiGateway": {"$ref": "#/$defs/resourceRequirements"},
+            "executorControl": {"$ref": "#/$defs/resourceRequirements"},
+            "configQuery": {"$ref": "#/$defs/resourceRequirements"},
+            "securityController": {"$ref": "#/$defs/resourceRequirements"}
+          }
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "flowServer",
+            "executorControl",
+            "opnetManager",
+            "opnetSubstrate",
+            "braftOpnetSidecar",
+            "configQuery",
+            "flowDb",
+            "flowDbHa",
+            "flowDbMigration",
+            "securityDbMigration",
+            "securityController",
+            "clusterApiGateway",
+            "fakeIdentityAuthority",
+            "cloudNativePgOperator"
+          ],
+          "properties": {
+            "flowServer": {"$ref": "#/$defs/scalar"},
+            "executorControl": {"$ref": "#/$defs/scalar"},
+            "opnetManager": {"$ref": "#/$defs/scalar"},
+            "opnetSubstrate": {"$ref": "#/$defs/scalar"},
+            "braftOpnetSidecar": {"$ref": "#/$defs/scalar"},
+            "configQuery": {"$ref": "#/$defs/scalar"},
+            "flowDb": {"$ref": "#/$defs/scalar"},
+            "flowDbHa": {"$ref": "#/$defs/scalar"},
+            "flowDbMigration": {"$ref": "#/$defs/scalar"},
+            "securityDbMigration": {"$ref": "#/$defs/scalar"},
+            "securityController": {"$ref": "#/$defs/scalar"},
+            "clusterApiGateway": {"$ref": "#/$defs/scalar"},
+            "fakeIdentityAuthority": {"$ref": "#/$defs/scalar"},
+            "cloudNativePgOperator": {"$ref": "#/$defs/scalar"}
+          }
+        },
+        "extensions": {
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+/v[1-9][0-9]*((alpha|beta)[1-9][0-9]*)?$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["image", "resources"],
+            "properties": {
+              "image": {"$ref": "#/$defs/scalar"},
+              "resources": {"$ref": "#/$defs/resourceRequirements"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "scalar": {
+      "description": "A scalar: a string, an integer or a boolean. Its semantic type is the destination's or the declaration's (section 5), checked in layer 3.",
+      "type": ["string", "integer", "boolean"]
+    },
+    "resourceList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cpu", "memory"],
+      "properties": {
+        "cpu": {"$ref": "#/$defs/scalar"},
+        "memory": {"$ref": "#/$defs/scalar"}
+      }
+    },
+    "resourceRequirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {"$ref": "#/$defs/resourceList"},
+        "limits": {"$ref": "#/$defs/resourceList"}
+      }
+    }
+  }
+}

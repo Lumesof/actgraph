@@ -1,0 +1,13 @@
+# The scatter/gather examples' sources, read by the repository's scatter/gather
+# terms guard test (the scatter_gather_terms_guard_test in the ActGraph runtime
+# tools package): no term the scatter/gather rename replaced may come back. The
+# test is named in prose, not by label: this file ships in the externalized
+# bundle, where only labels the bundle itself defines may appear.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md"],
+    ),
+    visibility = ["//visibility:public"],
+)

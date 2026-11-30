@@ -1,0 +1,14 @@
+--- folly/portability/BUILD.bazel
++++ folly/portability/BUILD.bazel
+@@ -145,11 +145,10 @@
+ cpp_library(
+     name = "malloc",
+     srcs = ["Malloc.cpp"],
+     hdrs = ["Malloc.h"],
+     deps = [
+         ":config",
+         "//folly:c_portability",
+-        "@jemalloc",
+     ],
+ )
+ 

@@ -1,0 +1,3 @@
+fastapi==0.142.2
+httpx
+starlette==1.7.0

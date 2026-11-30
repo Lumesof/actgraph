@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine;
+
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/queue_common.proto";
+
+message QueueSnapshotPendingEntry {
+  string message_id = 1;
+  string connection_id = 2;
+  optional int64 auto_nack_after_unix_micros = 3;
+}
+
+message QueueSnapshotState {
+  repeated string ready_order_message_ids = 1;
+  repeated QueueMessage messages_sorted_by_id = 2;
+  repeated QueueSnapshotPendingEntry pending_sorted_by_message_id = 3;
+  repeated string current_epoch_tombstones_sorted_message_id = 4;
+  repeated string previous_epoch_tombstones_sorted_message_id = 5;
+  uint32 current_epoch_tombstone_count = 6;
+  optional int64 pending_ack_max_duration_millis = 7;
+  // Messages dropped because their deadline passed.
+  uint64 expired_drop_count = 8;
+  // Messages dropped because they reached the delivery attempt cap.
+  uint64 attempt_cap_drop_count = 9;
+}

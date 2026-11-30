@@ -1,0 +1,327 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_oci//oci:defs.bzl", "oci_load")
+load("@rules_proto_grpc_python//:defs.bzl", "python_proto_library")
+
+load("//bazel/pkg:rules.bzl", "lumesof_oci_image", "lumesof_oci_image_publish")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_pip_install",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+_PIP_INSTALL = "//lumecode/test_apps/smoke_test:smoke_test_site_packages"
+
+exports_files([
+    "requirements.txt",
+    "launch_test.sh",
+])
+
+lumesof_req_lock(
+    name = "promise_smoketest_requirements",
+    requirements = [":requirements.txt"],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+proto_library(
+    name = "promise_smoketest_proto",
+    srcs = ["promise_smoketest.proto"],
+)
+
+python_proto_library(
+    name = "promise_smoketest_py_pb2",
+    protos = [":promise_smoketest_proto"],
+    legacy_create_init = False,
+)
+
+lumesof_py_library(
+    name = "chunk_utils",
+    srcs = ["chunk_utils.py"],
+)
+
+lumesof_py_library(
+    name = "entrypoint_operator_lib",
+    srcs = ["entrypoint_operator.py"],
+    lumesof_deps = [
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [
+        ":promise_smoketest_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "entrypoint_operator",
+    srcs = ["entrypoint_operator.py"],
+    main = "entrypoint_operator.py",
+    lumesof_deps = [
+        ":entrypoint_operator_lib",
+    ],
+    pip_install = _PIP_INSTALL,
+)
+
+lumesof_oci_image(
+    name = "entrypoint_operator_image",
+    binary = ":entrypoint_operator",
+)
+
+genrule(
+    name = "entrypoint_operator_test_repo_tags",
+    outs = ["entrypoint_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-promise-smoke-entrypoint:latest\\n' > $@",
+)
+
+oci_load(
+    name = "entrypoint_operator_test_load",
+    image = ":entrypoint_operator_image",
+    repo_tags = ":entrypoint_operator_test_repo_tags",
+)
+
+lumesof_oci_image_publish(
+    name = "entrypoint_operator_publish",
+    image = ":entrypoint_operator_image",
+    repository_name = "lumecode-apps-promise_smoketest-entrypoint_operator_image",
+)
+
+lumesof_py_library(
+    name = "chunk_worker_operator_lib",
+    srcs = ["chunk_worker_operator.py"],
+    lumesof_deps = [
+        "//lumesof:actgraph_lib",
+        ":chunk_utils",
+    ],
+    std_deps = [
+        ":promise_smoketest_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "chunk_worker_operator",
+    srcs = ["chunk_worker_operator.py"],
+    main = "chunk_worker_operator.py",
+    lumesof_deps = [
+        ":chunk_worker_operator_lib",
+    ],
+    pip_install = _PIP_INSTALL,
+)
+
+lumesof_oci_image(
+    name = "chunk_worker_operator_image",
+    binary = ":chunk_worker_operator",
+)
+
+genrule(
+    name = "chunk_worker_operator_test_repo_tags",
+    outs = ["chunk_worker_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-promise-smoke-chunk-worker:latest\\n' > $@",
+)
+
+oci_load(
+    name = "chunk_worker_operator_test_load",
+    image = ":chunk_worker_operator_image",
+    repo_tags = ":chunk_worker_operator_test_repo_tags",
+)
+
+lumesof_oci_image_publish(
+    name = "chunk_worker_operator_publish",
+    image = ":chunk_worker_operator_image",
+    repository_name = "lumecode-apps-promise_smoketest-chunk_worker_operator_image",
+)
+
+lumesof_py_library(
+    name = "collector_operator_lib",
+    srcs = ["collector_operator.py"],
+    lumesof_deps = [
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [
+        ":promise_smoketest_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "collector_operator",
+    srcs = ["collector_operator.py"],
+    main = "collector_operator.py",
+    lumesof_deps = [
+        ":collector_operator_lib",
+    ],
+    pip_install = _PIP_INSTALL,
+)
+
+lumesof_oci_image(
+    name = "collector_operator_image",
+    binary = ":collector_operator",
+)
+
+genrule(
+    name = "collector_operator_test_repo_tags",
+    outs = ["collector_operator_test_repo_tags.txt"],
+    cmd = "printf 'localhost/lumeflow-promise-smoke-collector:latest\\n' > $@",
+)
+
+oci_load(
+    name = "collector_operator_test_load",
+    image = ":collector_operator_image",
+    repo_tags = ":collector_operator_test_repo_tags",
+)
+
+lumesof_oci_image_publish(
+    name = "collector_operator_publish",
+    image = ":collector_operator_image",
+    repository_name = "lumecode-apps-promise_smoketest-collector_operator_image",
+)
+
+lumesof_py_library(
+    name = "smoke_flow",
+    srcs = ["smoke_flow.py"],
+    lumesof_deps = [
+        ":chunk_utils",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [
+        ":promise_smoketest_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "launch_test_main_lib",
+    srcs = ["launch_test_main.py"],
+    lumesof_deps = [
+        ":chunk_utils",
+        ":smoke_flow",
+        "//lumecode/test_apps/smoke_test:cluster_api_access",
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+        "//lumesof:actgraph_lib",
+    ],
+    std_deps = [
+        ":promise_smoketest_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+    ],
+)
+
+# The launcher's lock: the SDK's closure (httpx) and the capability token
+# source's, named through the library that carries them; `lumesof_deps` alone
+# contributes nothing to a lock.
+lumesof_req_lock(
+    name = "launch_test_bin_requirements",
+    lockfile = "launch_test_bin_requirements.lock",
+    requirements = [":launch_test_main_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "launch_test_bin_site_packages",
+    lockfile = "launch_test_bin_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "launch_test_bin",
+    srcs = ["launch_test_main.py"],
+    main = "launch_test_main.py",
+    lumesof_deps = [
+        ":launch_test_main_lib",
+    ],
+    pip_install = ":launch_test_bin_site_packages",
+)
+
+lumesof_py_test(
+    name = "smoke_flow_test",
+    srcs = ["tests/smoke_flow_test.py"],
+    main = "tests/smoke_flow_test.py",
+    lumesof_deps = [
+        ":smoke_flow",
+    ],
+    pip_install = _PIP_INSTALL,
+)
+
+lumesof_py_test(
+    name = "chunk_worker_operator_test",
+    srcs = ["tests/chunk_worker_operator_test.py"],
+    main = "tests/chunk_worker_operator_test.py",
+    lumesof_deps = [
+        ":chunk_worker_operator_lib",
+    ],
+    pip_install = _PIP_INSTALL,
+)
+
+lumesof_req_lock(
+    name = "launch_test_main_test_requirements",
+    lockfile = "tests/launch_test_main_test_requirements.lock",
+    requirements = [
+        ":launch_test_main_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "launch_test_main_test_site_packages",
+    lockfile = "tests/launch_test_main_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "launch_test_main_test",
+    srcs = ["tests/launch_test_main_test.py"],
+    main = "tests/launch_test_main_test.py",
+    lumesof_deps = [
+        ":launch_test_main_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    pip_install = ":launch_test_main_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "promise_standalone_driver_test",
+    srcs = ["tests/promise_standalone_driver_test.py"],
+    main = "tests/promise_standalone_driver_test.py",
+    # Eternal, not long: each image load and push gets 600 s, and together
+    # they can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+    # `docker`: every operator runs as a container on the host daemon, beside a
+    # `registry:2` container. `local`: none of that is reachable from a remote
+    # action. `exclusive` and `memory_heavy`: a full ActGraph run, which fails
+    # under resource pressure (CI_COORDINATOR_DESIGN.md section 4).
+    tags = [
+        "docker",
+        "exclusive",
+        "memory_heavy",
+    ],
+    data = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+        ":chunk_worker_operator_test_load",
+        ":collector_operator_test_load",
+        ":entrypoint_operator_test_load",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_lib",
+        ":smoke_flow",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    std_deps = [
+        ":promise_smoketest_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = "//lumecode/actgraph/runtime/v1/flow_server:flow_server_test_site_packages",
+)
+
+# This package's customer-path sources, read by
+# `//lumecode/actgraph/runtime/v1/cluster_api:customer_paths_cluster_api_only_test`:
+# none may reach a cluster except through its cluster API.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(["*.py", "*.sh"]),
+    visibility = ["//lumecode/actgraph/runtime/v1/cluster_api:__pkg__"],
+)

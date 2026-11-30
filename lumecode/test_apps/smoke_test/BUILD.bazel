@@ -1,0 +1,225 @@
+load("//bazel/python:rules.bzl", "lumesof_pip_install", "lumesof_py_library", "lumesof_py_test", "lumesof_req_lock")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(
+    srcs = [
+        "requirements.txt",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "smoke_test_requirements",
+    requirements = [
+        ":requirements.txt",
+    ],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_pip_install(
+    name = "smoke_test_site_packages",
+    lockfile = "//lumecode/actgraph/runtime/v1/demo:demo_requirements.lock",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+# How the smoke apps, the demo and the reliability test reach a cluster: its
+# cluster API, through the ActGraph SDK (managed cluster API boundary design
+# §14), and the job helpers they share.
+lumesof_py_library(
+    name = "cluster_api_access",
+    srcs = ["cluster_api_access.py"],
+    lumesof_deps = [
+        "//lumecode/base/python/net:pylib",
+        "//lumesof:actgraph_lib",
+    ],
+)
+
+# The smoke apps' submit, start and cancel -- even-odd, scatter-gather (from its
+# own command line) and the reliability test's workload -- through the real
+# gateway, on the gateway's jobs integration fixtures: a real Flow Server
+# admitting at a real Security Controller, each over its schema's in-memory
+# PostgreSQL.
+lumesof_py_test(
+    name = "smoke_jobs_cluster_api_test",
+    # Two in-memory PostgreSQL instances: the flow schema's for the module,
+    # and the security schema's for each test method.
+    timeout = "long",
+    srcs = [
+        "tests/smoke_jobs_cluster_api_test.py",
+        "//lumecode/actgraph/runtime/v1/cluster_api:tests/test_jobs_integration.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/flow_server_test.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/operator_launch_integration_test.py",
+    ],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":cluster_api_access",
+        "//lumecode/test_apps/scatter_gather_smoketest:launch_test_main_lib",
+        "//lumecode/test_apps/opnet_reliability_test:reliability_lib",
+        "//lumecode/test_apps/smoke_test/even_odd:launch_test_main_lib",
+        "//lumecode/test_apps/smoke_test/even_odd:smoke_flow",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/cluster_api:sdk_version",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_client",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_harness_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+        "//lumesof:actgraph_lib",
+    ],
+    main = "tests/smoke_jobs_cluster_api_test.py",
+    pip_install = ":smoke_jobs_cluster_api_test_site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "@rules_python//python/runfiles",
+    ],
+    # A whole Flow Server and Security Controller, like the suite it reuses.
+    tags = ["exclusive"],
+)
+
+# The smoke apps' closure (the SDK's httpx, the capability token source), the
+# gateway's, and what Flow Server and the Security Controller harness need at
+# run time, named as `//lumesof:actgraph_sdk_gateway_test_requirements` names
+# them; `lumesof_deps` alone contributes nothing to a lock.
+lumesof_req_lock(
+    name = "smoke_jobs_cluster_api_test_requirements",
+    lockfile = "tests/smoke_jobs_cluster_api_test_requirements.lock",
+    requirements = [
+        ":cluster_api_access",
+        "//lumecode/test_apps/scatter_gather_smoketest:launch_test_main_lib",
+        "//lumecode/test_apps/opnet_reliability_test:reliability_lib",
+        "//lumecode/test_apps/smoke_test/even_odd:launch_test_main_lib",
+        "//lumecode/test_apps/smoke_test/even_odd:smoke_flow",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_client",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "smoke_jobs_cluster_api_test_site_packages",
+    lockfile = "tests/smoke_jobs_cluster_api_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The smoke apps' calls -- the even-odd smoke cases, the reliability workload's
+# reply decoding and the demo's submitRequest -- through the real gateway, on
+# the gateway's sync integration fixtures: a `StandaloneGraphTestDriver` run of
+# the synchronous even-odd graph (in-memory PostgreSQL, Flow Server, braft
+# substrate, sidecars, the real operator classes in process).
+lumesof_py_test(
+    name = "smoke_invoke_cluster_api_test",
+    # The flow schema's in-memory PostgreSQL, and a full substrate.
+    timeout = "long",
+    srcs = [
+        "tests/smoke_invoke_cluster_api_test.py",
+        "//lumecode/actgraph/runtime/v1/cluster_api:tests/test_sync_integration.py",
+    ],
+    data = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        ":cluster_api_access",
+        "//lumecode/test_apps/opnet_reliability_test:reliability_lib",
+        "//lumecode/test_apps/smoke_test/even_odd:smoke_flow",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/cluster_api:config",
+        "//lumecode/actgraph/runtime/v1/cluster_api:errors",
+        "//lumecode/actgraph/runtime/v1/cluster_api:idempotency",
+        "//lumecode/actgraph/runtime/v1/cluster_api:sync_adapter",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/demo:demo_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_verifier_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:operator",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/test_utils:in_process_operator_docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    main = "tests/smoke_invoke_cluster_api_test.py",
+    pip_install = ":smoke_invoke_cluster_api_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+    # A whole Flow Server, substrate and sidecars, like the suite it reuses.
+    tags = ["exclusive"],
+)
+
+# The invoke test's lock: the smoke apps' closure, the gateway's, and what Flow
+# Server, the graph driver and Config Query need at run time, named as
+# `//lumesof:actgraph_sdk_invoke_test_requirements` names them.
+lumesof_req_lock(
+    name = "smoke_invoke_cluster_api_test_requirements",
+    lockfile = "tests/smoke_invoke_cluster_api_test_requirements.lock",
+    requirements = [
+        ":cluster_api_access",
+        "//lumecode/test_apps/opnet_reliability_test:reliability_lib",
+        "//lumecode/test_apps/smoke_test/even_odd:smoke_flow",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/demo:demo_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "smoke_invoke_cluster_api_test_site_packages",
+    lockfile = "tests/smoke_invoke_cluster_api_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# This package's customer-path sources, read by
+# `//lumecode/actgraph/runtime/v1/cluster_api:customer_paths_cluster_api_only_test`:
+# none may reach a cluster except through its cluster API.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(["*.py", "*.md"]),
+    visibility = ["//lumecode/actgraph/runtime/v1/cluster_api:__pkg__"],
+)

@@ -1,0 +1,3 @@
+# `cluster_manager_api.py` speaks HTTP to cluster-manager-api with httpx, the
+# client the binary already dials the Service Identity Manager with.
+httpx

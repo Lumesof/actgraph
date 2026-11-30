@@ -1,0 +1,24 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_proto_grpc_python//:defs.bzl",
+     "python_grpclib_library",
+     "python_proto_library")
+
+proto_library(
+    name = "grpc_health_proto",
+    srcs = ["health.proto"],
+    visibility = ["//visibility:public"],
+)
+
+python_proto_library(
+    name = "grpc_health_py_pb2",
+    protos = [":grpc_health_proto"],
+    legacy_create_init = False,
+    visibility = ["//visibility:public"],
+)
+
+python_grpclib_library(
+    name = "grpc_health_grpc",
+    protos = [":grpc_health_proto"],
+    legacy_create_init = False,
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,5 @@
+# PyPI requirements for the builder test lock (`:operator_image_builder_test_requirements`)
+# only, so the bound does not reach the SDK wheel. It keeps the lock's protobuf
+# on the major of the Bazel-provided protobuf runtime; see
+# `//lumecode/actgraph/runtime/v1/graph:requirements.txt` for why.
+protobuf<7

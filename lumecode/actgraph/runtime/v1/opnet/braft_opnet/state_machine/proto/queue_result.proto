@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine;
+
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/queue_common.proto";
+
+message QueueResult {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    OK = 1;
+    INVALID_ARGUMENT = 2;
+    NOT_FOUND = 3;
+    ALREADY_EXISTS = 4;
+    FAILED_PRECONDITION = 5;
+    INTERNAL = 6;
+  }
+
+  Code code = 1;
+  string message = 2;
+  QueueMessage dequeued_message = 3;
+}

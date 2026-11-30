@@ -1,0 +1,10 @@
+--- folly/BUILD.bazel
++++ folly/BUILD.bazel
+@@ -238,7 +238,6 @@
+         "FOLLY_HAVE_LIBZ",
+         "FOLLY_HAVE_LIBZSTD",
+         "FOLLY_HAVE_LIBBZ2",
+-        "FOLLY_USE_JEMALLOC",
+     ] + select({
+         "@platforms//os:windows": [
+             # TODO(kgk): What defines should be set here?

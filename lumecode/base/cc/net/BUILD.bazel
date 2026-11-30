@@ -1,0 +1,33 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "net_targets",
+    srcs = ["net_targets.cc"],
+    hdrs = ["net_targets.h"],
+    data = ["//lumecode/tls:roots/lumesof_roots.pem"],
+    deps = [
+        "@rules_cc//cc/runfiles",
+        "//third_party/grpc:cpp_runtime",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@glog//:glog",
+    ],
+)
+
+cc_test(
+    name = "net_targets_test",
+    srcs = ["tests/net_targets_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":net_targets",
+        "@googletest//:gtest_main",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@rules_cc//cc/runfiles",
+        "//third_party/grpc:cpp_runtime",
+    ],
+)

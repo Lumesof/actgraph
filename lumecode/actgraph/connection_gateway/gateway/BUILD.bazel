@@ -1,0 +1,23 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+lumesof_py_library(
+    # The setup code's grammar, classes and Validate's answer
+    # (CONNECTION_GATEWAY_DESIGN.md sections 7 and 8). Standard library only,
+    # so it adds nothing to gateway_requirements.lock.
+    name = "setup_code",
+    srcs = ["setup_code.py"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "setup_code_test",
+    srcs = ["tests/test_setup_code.py"],
+    lumesof_deps = [
+        ":setup_code",
+    ],
+    main = "tests/test_setup_code.py",
+)

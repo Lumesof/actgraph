@@ -1,0 +1,6 @@
+# The protobuf runtime the generated `doc_search_pb2` module imports. Bounded to
+# the major of the Bazel-provided protobuf runtime, as in
+# `//lumecode/actgraph/runtime/v1/executor:requirements.txt`: the generated
+# modules import the Bazel pure-Python runtime while the upb extension comes from
+# the pip wheel, and a major skew between the two is fatal at import.
+protobuf<7

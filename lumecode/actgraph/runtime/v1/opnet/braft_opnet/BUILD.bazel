@@ -1,0 +1,212 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("//bazel/pkg:rules.bzl", "lumesof_oci_image", "lumesof_oci_image_publish")
+
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "opnet_substrate_proto",
+    srcs = ["proto/opnet_substrate.proto"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+)
+
+cc_binary(
+    name = "braft_substrate_main",
+    srcs = ["braft_substrate_main.cc"],
+    deps = [
+        "//lumecode/base/cc/braft_utils:braft_node",
+        "//lumecode/base/cc/braft_utils:deterministic_state_machine_adapter",
+        "//lumecode/base/cc/logging:absl_logging_config",
+        "//lumecode/base/cc/net:net_targets",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:braft_opnet_substrate_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_codec_adapters",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_replica_checkpointer",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_state_machine_adapter",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_target_utils",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/log:globals",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/time:time",
+        "@gflags//:gflags",
+        "@grpc",
+    ],
+)
+
+lumesof_oci_image(
+    name = "braft_substrate_main_oci_image",
+    binary = ":braft_substrate_main",
+)
+
+lumesof_oci_image_publish(
+    name = "braft_substrate_main_oci_publish",
+    image = ":braft_substrate_main_oci_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-opnet-braft_opnet-braft_substrate_main_oci_image",
+)
+
+cc_test(
+    name = "braft_substrate_binary_test",
+    srcs = ["tests/braft_substrate_binary_test.cc"],
+    args = [
+        "--substrate_binary=$(location //lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main)",
+    ],
+    data = [
+        ":braft_substrate_main",
+    ],
+    deps = [
+        "//lumecode/base/cc/braft_utils:campaign_hold_bounds",
+        "//lumecode/base/cc/logging:otlp_log_collector",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:mutation_fence_message",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_cc_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:strings",
+        "@folly//folly:singleton",
+        "@gflags//:gflags",
+        "@googletest//:gtest",
+        "@grpc",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_stress_test",
+    srcs = ["tests/opnet_substrate_stress_test.cc"],
+    args = [
+        "--substrate_binary=$(location //lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main)",
+    ],
+    data = [
+        ":braft_substrate_main",
+    ],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_stream_client",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/coro:collect",
+        "@folly//folly/coro:task",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@folly//folly:singleton",
+        "@gflags//:gflags",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_stress_test_medium",
+    srcs = ["tests/opnet_substrate_stress_test.cc"],
+    args = [
+        "--substrate_binary=$(location //lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main)",
+        "--num_replicas=1",
+        "--num_queues=64",
+        "--num_producers_per_queue=8",
+        "--num_consumers_per_queue=8",
+        "--messages_per_producer=500",
+        "--worker_thread_pool_size=64",
+    ],
+    data = [
+        ":braft_substrate_main",
+    ],
+    tags = [
+        "manual",
+    ],
+    timeout = "long",
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_stream_client",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/coro:collect",
+        "@folly//folly/coro:task",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@folly//folly:singleton",
+        "@gflags//:gflags",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_stress_test_large",
+    srcs = ["tests/opnet_substrate_stress_test.cc"],
+    args = [
+        "--substrate_binary=$(location //lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main)",
+        "--num_replicas=1",
+        "--num_queues=1000",
+        "--num_producers_per_queue=20",
+        "--num_consumers_per_queue=20",
+        "--messages_per_producer=1000",
+        "--worker_thread_pool_size=200",
+    ],
+    data = [
+        ":braft_substrate_main",
+    ],
+    tags = [
+        "manual",
+    ],
+    timeout = "long",
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_manager_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_client",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_node_stream_client",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/coro:collect",
+        "@folly//folly/coro:task",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@folly//folly:singleton",
+        "@gflags//:gflags",
+        "@googletest//:gtest",
+    ],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

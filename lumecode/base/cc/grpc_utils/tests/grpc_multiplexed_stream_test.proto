@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package lumesof.base.grpc_utils.test;
+
+// One request or response on the test stream, correlated by request_id.
+message EchoEnvelope {
+  string request_id = 1;
+  string payload = 2;
+}
+
+// Answers each envelope on the stream with an envelope of the same request_id.
+service EchoStream {
+  rpc Stream(stream EchoEnvelope) returns (stream EchoEnvelope);
+}

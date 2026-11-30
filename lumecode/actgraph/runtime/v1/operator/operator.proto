@@ -1,0 +1,226 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1;
+
+import "google/protobuf/any.proto";
+import "google/rpc/status.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/multi_queue_common.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/multi_queue_command.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/multi_queue_result.proto";
+import "lumecode/actgraph/runtime/v1/opnet/opnet_types.proto";
+
+message ScatterSubportPayload {
+  string subport_name = 1;
+  google.protobuf.Any payload = 2;
+}
+
+message ScatterPublishPayload {
+  repeated ScatterSubportPayload subport_payloads = 1;
+  int64 timeout_millis_override = 2;
+}
+
+message GatherDeliveryPayload {
+  map<string, google.protobuf.Any> subport_payloads = 1;
+  MessageContext master_message_context = 2;
+}
+
+// Sidecar design §13.2: the request of a call delivered on a SERVICE port.
+message ServiceDeliveryPayload {
+  google.protobuf.Any request = 1;
+}
+
+// Sidecar design §13.2; dataflow model §7.4: a failed service handler.
+// `kind` defaults to APPLICATION when unset.
+message ServiceError {
+  string type = 1;
+  string message = 2;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueuePromiseErrorKind kind = 3;
+}
+
+// Sidecar design §13.2: the operator's answer to a service delivery.
+message ServiceResult {
+  oneof result {
+    google.protobuf.Any response = 1;
+    ServiceError error = 2;
+  }
+}
+
+message DeliverRequest {
+  MessageContext message_context = 1;
+  string port = 2;
+  oneof payload_envelope {
+    google.protobuf.Any payload = 3;
+    ScatterPublishPayload scatter_payload = 5;
+    GatherDeliveryPayload gather_payload = 6;
+    // Sidecar design §13.2: a call delivery on a SERVICE port.
+    ServiceDeliveryPayload service_payload = 8;
+  }
+  string message_id = 4;
+  // The attempt count of the queue message at this dequeue; 1 on the first
+  // delivery. A Promise task handler sends it back as its delivery epoch
+  // (Promise state design §6).
+  uint32 delivery_attempt = 7;
+  // Sidecar design §13.2: a call delivery the callee no longer needs to run
+  // (its callee root is settled, cancelled or gone, or this epoch is stale).
+  // It carries no payload. The operator runs no handler and acks it; the
+  // sidecar never acks a delivery on its own.
+  bool obsolete = 9;
+}
+
+message AckRequest {
+  string port = 1;
+  string message_id = 2;
+  google.rpc.Status error = 3;
+  // True asks the sidecar to push this delivery's ack window forward by
+  // one window instead of completing it. port and message_id name the
+  // delivery; error is ignored.
+  bool extend = 4;
+  // Sidecar design §13.2: the answer to a service delivery.
+  ServiceResult service_result = 5;
+}
+
+// Classifies the terminal meaning of a publish response independently from the
+// transport-compatible google.rpc.Status carried alongside it.
+enum PublishDisposition {
+  PUBLISH_DISPOSITION_UNSPECIFIED = 0;
+  PUBLISH_DISPOSITION_ACCEPTED = 1;
+  PUBLISH_DISPOSITION_DUPLICATE = 2;
+  PUBLISH_DISPOSITION_OBSOLETE = 3;
+}
+
+message PublishResponse {
+  MessageContext message_context = 1;
+  string port = 2;
+  google.rpc.Status error = 3;
+  string message_id = 4;
+  PublishDisposition disposition = 5;
+}
+
+// One Promise command or read (Promise state design §5, §7). The operator
+// leaves connection_id, limits, and server_time_unix_micros unset; the sidecar
+// sets the connection to its consumer on the Promise task port, and the
+// substrate sets the rest.
+message PromiseRequest {
+  // Promise expansion (2) and the thread operations and thread head read (9
+  // to 14) were removed with Promise expansion and thread heads.
+  reserved 2, 9 to 14;
+  oneof op {
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueCreatePromiseCommand
+        create = 1;
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueFulfillPromiseCommand
+        fulfill = 3;
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueFailPromiseCommand
+        fail = 4;
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueCancelFutureCommand
+        cancel = 5;
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueRetireFutureCommand
+        retire = 6;
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueResolvePromiseNodeRequest
+        resolve = 7;
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueAwaitFutureRequest
+        await_future = 8;
+    // Sidecar design §13.3: a call on the CALL port named by `call_port`.
+    lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueCreateCallCommand
+        create_call = 15;
+  }
+  // Sidecar design §13.4: on an await_future, the port of the delivery whose
+  // handler awaits; the sidecar replaces it with its consumer connection.
+  string awaiting_port = 16;
+  // Sidecar design §13.3: on a create_call, the CALL port the call is made on.
+  string call_port = 17;
+}
+
+// `error` carries the substrate's code and message unchanged. When the code
+// is OK, `result` is set.
+message PromiseResponse {
+  // The thread result (3) and thread head view (4) were removed with thread
+  // heads.
+  reserved 3, 4;
+  google.rpc.Status error = 1;
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueuePromiseResult
+      result = 2;
+}
+
+// Sidecar design §13.5: one operation on a KV store the operator declared,
+// named by its declared name. The sidecar replaces the name with the handle it
+// holds; the operator never sees a handle. A version is the Raft log index of
+// the write that produced it (dataflow model §6.1).
+message KvGetOperation {
+  string key = 1;
+}
+
+message KvCreateIfAbsentOperation {
+  string key = 1;
+  bytes value = 2;
+}
+
+message KvCompareAndSetOperation {
+  string key = 1;
+  uint64 expected_version = 2;
+  bytes value = 3;
+}
+
+message KvDeleteOperation {
+  string key = 1;
+  uint64 expected_version = 2;
+}
+
+// `limit` 0 is the substrate's default page size; `page_token` is the
+// previous page's `next_page_token`, empty for the first page.
+message KvListOperation {
+  string prefix = 1;
+  uint32 limit = 2;
+  string page_token = 3;
+}
+
+message KvRequest {
+  // A name from the operator's `@operator_ports` `kv` section.
+  string kv_name = 1;
+  oneof op {
+    KvGetOperation get = 2;
+    KvCreateIfAbsentOperation create_if_absent = 3;
+    KvCompareAndSetOperation compare_and_set = 4;
+    KvDeleteOperation delete = 5;
+    KvListOperation list = 6;
+  }
+}
+
+// How the KV answered an operation that reached it.
+enum KvOutcome {
+  KV_OUTCOME_UNSPECIFIED = 0;
+  // The write applied, or the read answered (a get of an absent key
+  // included: `kv.found` is false).
+  KV_OUTCOME_OK = 1;
+  // create_if_absent found the key; `kv.current_version` is its version.
+  KV_OUTCOME_KEY_EXISTS = 2;
+  // compare_and_set or delete found no such key.
+  KV_OUTCOME_KEY_ABSENT = 3;
+  // compare_and_set or delete found the key at another version;
+  // `kv.current_version` is its version.
+  KV_OUTCOME_VERSION_MISMATCH = 4;
+}
+
+// `error` is OK when the KV answered, and then `outcome` and `kv` hold the
+// answer; a refused write changed nothing. Any other code is a failure that
+// is not the KV's answer (an undeclared KV name, an invalid key or value, a
+// limit, the substrate unreachable), with nothing else set.
+message KvResponse {
+  google.rpc.Status error = 1;
+  KvOutcome outcome = 2;
+  // OK write: `version`. Refused write: `found` and `current_version`. Get:
+  // `found`, and `value` and `version` of a present key. List: `entries` and
+  // `next_page_token`.
+  lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine.MultiQueueKvResult
+      kv = 3;
+}
+
+service OperatorSidecar {
+  rpc Publish (stream DeliverRequest) returns (stream PublishResponse);
+  rpc Ack (stream AckRequest) returns (stream DeliverRequest);
+  // Relays one Promise operation to the substrate. The operator has
+  // no other path to the substrate.
+  rpc Promise (PromiseRequest) returns (PromiseResponse);
+  // Sidecar design §13.5: one operation on a declared KV store.
+  rpc Kv (KvRequest) returns (KvResponse);
+}

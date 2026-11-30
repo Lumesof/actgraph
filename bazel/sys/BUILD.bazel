@@ -1,0 +1,19 @@
+# BUILD.bazel
+
+# Public type that rules can request.
+toolchain_type(
+    name = "system_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
+# Wrap as a toolchain for Linux x86_64 exec platform.
+toolchain(
+    name = "host_tools_tc_linux_x86_64",
+    exec_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    toolchain = ":host_tools_linux_x86_64",
+    toolchain_type = ":system_toolchain_type",
+    visibility = ["//visibility:public"],
+)

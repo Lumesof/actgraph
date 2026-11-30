@@ -1,0 +1,146 @@
+load("//bazel/python:rules.bzl",
+     "lumesof_pip_install",
+     "lumesof_py_library",
+     "lumesof_py_test",
+     "lumesof_req_lock")
+
+package(default_visibility = ["//visibility:public"])
+
+lumesof_py_library(
+    name = "internal_graph",
+    srcs = ["internal_graph.py"],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/operator:operator_descriptor",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "flow_graph",
+    srcs = ["flow_graph.py"],
+    lumesof_deps = [
+        ":internal_graph",
+        "//lumecode/actgraph/runtime/v1/operator:init_args",
+        "//lumecode/actgraph/runtime/v1/operator:operator_descriptor",
+        "//lumecode/actgraph/runtime/v1/operator:operator_image_descriptor",
+        # Graph and operator `workload_identity` annotations are validated as
+        # they are set and as a submitted `Dag` is loaded, so a malformed
+        # principal is rejected before any job state exists. Pure Python; adds
+        # nothing to the lock.
+        "//lumecode/actgraph/runtime/v1/flow_server:identity_resolution",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "graph",
+    srcs = ["graph.py"],
+    lumesof_deps = [
+        ":flow_graph",
+        # `ImageOptions`, checked by `createOperatorFromClass`. Standard library only.
+        "//lumecode/actgraph/runtime/v1/image_build:registry_target",
+        # Resolves the requirements file `createOperatorFromClass` names. Standard library only.
+        "//lumecode/actgraph/runtime/v1/image_build:requirements_file",
+        "//lumecode/actgraph/runtime/v1/operator:operator_descriptor",
+        "//lumecode/actgraph/runtime/v1/operator:operator_image_descriptor",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_req_lock(
+    name = "graph_test_requirements",
+    lockfile = "graph_test_requirements.lock",
+    requirements = [
+        ":graph",
+        ":flow_graph",
+        "//lumecode/actgraph/runtime/v1/operator:operator_descriptor",
+        "//lumecode/actgraph/runtime/v1/operator:operator_image_descriptor",
+        # Named here rather than on a library: see the header of the file. The
+        # bound it carries would land in the published SDK wheel's
+        # `Requires-Dist` if it were declared on `:graph` or `:flow_graph`,
+        # both of which are reachable from `//lumesof:actgraph_lib`.
+        "requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "graph_test_site_packages",
+    lockfile = "graph_test_requirements.lock", # Do not depend on the
+                                               # requirements_lock rule. Run
+                                               # that rule manually, and check
+                                               # the generated lock file into
+                                               # the repo to keep things
+                                               # hermetic.
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "flow_graph_test",
+    srcs = ["tests/flow_graph_test.py"],
+    main = "tests/flow_graph_test.py",
+    lumesof_deps = [
+        ":flow_graph",
+        ":internal_graph",
+        "//lumecode/actgraph/runtime/v1/operator:operator_descriptor",
+        "//lumecode/actgraph/runtime/v1/operator:operator_image_descriptor",
+        "//lumecode/actgraph/runtime/v1/flow_server:identity_resolution",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+    pip_install = ":graph_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "graph_test",
+    srcs = ["tests/graph_test.py"],
+    main = "tests/graph_test.py",
+    lumesof_deps = [
+        ":graph",
+        ":flow_graph",
+        "//lumecode/actgraph/runtime/v1/operator:operator_descriptor",
+        "//lumecode/actgraph/runtime/v1/operator:operator_image_descriptor",
+        "//lumecode/actgraph/runtime/v1/flow_server:identity_resolution",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+    ],
+    pip_install = ":graph_test_site_packages",
+)
+
+# Runs under `:graph_test_site_packages`, like the two tests above, so it sees
+# the same `sys.path` they do. `std_deps` names a generated `*_pb2` target for
+# the same reason they do: that edge is what puts the Bazel-provided protobuf
+# runtime into the runfiles alongside the pip one, which is the situation under
+# test.
+lumesof_py_test(
+    name = "protobuf_runtime_test",
+    srcs = ["tests/protobuf_runtime_test.py"],
+    main = "tests/protobuf_runtime_test.py",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+    ],
+    pip_install = ":graph_test_site_packages",
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

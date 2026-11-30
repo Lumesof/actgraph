@@ -1,0 +1,4 @@
+# `extract`'s own dependencies (APP_DESIGN.md section 7): `html_extraction` parses
+# pages with selectolax, and `pdf_extraction` reads PDF documents with pypdf.
+selectolax
+pypdf

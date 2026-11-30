@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package lumecode.base.proto.utils;
+
+// The TimeSpec message represents a specific point in time,
+// broken down into seconds and nanoseconds since the Unix epoch.
+message TimeSpec {
+    // The seconds component of the timestamp.
+    // This value is the number of seconds since the Unix epoch (1970-01-01 00:00:00 UTC).
+    int64 tv_sec = 1;
+
+    // The nanoseconds component of the timestamp.
+    // This value represents the fractional part of the second, ranging from 0 to 999,999,999.
+    int32 tv_nsec = 2;
+}
+
+message SignedTimestamp {
+    string signer_id = 1;
+    string key_id = 2;
+    bytes time_spec_bytes = 3;
+    bytes hmac = 4;
+}

@@ -1,0 +1,88 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# The 25-operator, 4-replica stress graph on the smoke kit's even-odd images
+# (README.md).
+lumesof_py_library(
+    name = "stress_flow",
+    srcs = ["stress_flow.py"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "stress_tool_lib",
+    srcs = ["stress_tool.py"],
+    lumesof_deps = [":stress_flow"],
+)
+
+lumesof_py_binary(
+    name = "stress_tool",
+    srcs = ["stress_tool.py"],
+    main = "stress_tool.py",
+    lumesof_deps = [":stress_tool_lib"],
+    pip_install = ":stress_tool_site_packages",
+)
+
+lumesof_req_lock(
+    name = "stress_tool_requirements",
+    lockfile = "stress_tool_requirements.lock",
+    requirements = [
+        ":requirements.txt",
+        ":stress_tool_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "stress_tool_site_packages",
+    lockfile = "stress_tool_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "stress_flow_test",
+    srcs = ["tests/stress_flow_test.py"],
+    data = ["stress_25x4.dag.json"],
+    main = "tests/stress_flow_test.py",
+    lumesof_deps = [
+        ":stress_flow",
+        ":stress_tool_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_kv_stores",
+        "//lumecode/actgraph/runtime/v1/graph:flow_graph",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+    ],
+    pip_install = ":stress_flow_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "stress_flow_test_requirements",
+    lockfile = "tests/stress_flow_test_requirements.lock",
+    requirements = [
+        ":requirements.txt",
+        ":stress_tool_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_kv_stores",
+        "//lumecode/actgraph/runtime/v1/graph:flow_graph",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "stress_flow_test_site_packages",
+    lockfile = "tests/stress_flow_test_requirements.lock",
+    tags = ["manual"],
+)

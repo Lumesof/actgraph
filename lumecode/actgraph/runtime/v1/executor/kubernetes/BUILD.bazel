@@ -1,0 +1,300 @@
+# BUILD.bazel
+# Kubernetes operator execution backend for Executor Control.
+#
+# The package is split by responsibility rather than kept as one module so that
+# the pieces with no Kubernetes dependency at all -- the recovery ladder and the
+# identity values -- stay testable and readable on their own, and so the only
+# module that talks to the official client is the adapter.
+
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# No `requirements`. The module's only Kubernetes-client imports are the two
+# model classes it annotates with, and those are under `TYPE_CHECKING`: the
+# error types here are the ones `ExecutorControlService` names in its except
+# clauses, reached through the lazy `kubernetes_executor` import on the first
+# launch, status read, or destroy. `//lumecode/actgraph/runtime/v1/test_utils`
+# links the service and carries no Kubernetes wheel, so requiring one here would
+# break the local development harness rather than the deployed binary. The
+# adapter and the Deployment builder still carry it, so the deployed binary's
+# lock is unchanged.
+lumesof_py_library(
+    name = "kubernetes_api_lib",
+    srcs = ["kubernetes_api.py"],
+)
+
+lumesof_py_library(
+    name = "kubernetes_identity_lib",
+    srcs = ["kubernetes_identity.py"],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:workload_lifecycle_lib",
+    ],
+)
+
+lumesof_py_library(
+    name = "kubernetes_metrics_lib",
+    srcs = ["kubernetes_metrics.py"],
+)
+
+lumesof_py_library(
+    name = "kubernetes_client_adapter_lib",
+    srcs = ["kubernetes_client_adapter.py"],
+    requirements = ["requirements.txt"],
+    lumesof_deps = [
+        ":kubernetes_api_lib",
+    ],
+)
+
+lumesof_py_library(
+    name = "reconcile_recovery_lib",
+    srcs = ["reconcile_recovery.py"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+lumesof_py_library(
+    name = "workload_status_lib",
+    srcs = ["workload_status.py"],
+    lumesof_deps = [
+        ":kubernetes_identity_lib",
+        ":kubernetes_metrics_lib",
+        "//lumecode/actgraph/runtime/v1/executor:workload_lifecycle_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+lumesof_py_library(
+    name = "deployment_builder_lib",
+    srcs = ["deployment_builder.py"],
+    requirements = ["requirements.txt"],
+    lumesof_deps = [
+        ":kubernetes_identity_lib",
+        "//lumecode/base/python/net:pylib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+# Deliberately does NOT depend on `deployment_builder_lib`. That module builds
+# real `kubernetes.client` model objects, so linking it here would put the wheel
+# in the lock of everything that speaks the workload lifecycle. The executor
+# imports it lazily, in `_buildDefaultBuilder`, and every target that actually
+# reconciles a Deployment -- the controller, and the executor's own tests --
+# lists it explicitly.
+lumesof_py_library(
+    name = "kubernetes_executor_lib",
+    srcs = ["kubernetes_executor.py"],
+    lumesof_deps = [
+        ":kubernetes_api_lib",
+        ":kubernetes_identity_lib",
+        ":kubernetes_metrics_lib",
+        ":reconcile_recovery_lib",
+        ":workload_status_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor:workload_lifecycle_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "kubernetes_executor_controller_lib",
+    srcs = ["kubernetes_executor_controller.py"],
+    lumesof_deps = [
+        ":deployment_builder_lib",
+        ":kubernetes_api_lib",
+        ":kubernetes_client_adapter_lib",
+        ":kubernetes_executor_lib",
+        ":kubernetes_metrics_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_controller_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+# The lock covers the whole package transitively, which is what pulls in both the
+# Kubernetes client and the structured-logging OTLP requirements. Listing a
+# target in lumesof_deps is what makes its requirements reachable here; std_deps
+# contributes nothing to a lock.
+lumesof_req_lock(
+    name = "kubernetes_executor_requirements",
+    lockfile = "kubernetes_executor_requirements.lock",
+    requirements = [
+        ":kubernetes_executor_controller_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "kubernetes_site_packages",
+    lockfile = "kubernetes_executor_requirements.lock",
+    tags = ["manual"],
+)
+
+# Test fixtures as a library rather than as duplicated srcs, so the parent
+# package's end-to-end tests reconcile against the same failing-capable fake the
+# unit tests use. Kept in the parent BUILD file; tests/ holds no BUILD file.
+lumesof_py_library(
+    name = "kubernetes_test_fixtures_lib",
+    srcs = [
+        "tests/fake_kubernetes_api.py",
+        "tests/workload_fixtures.py",
+    ],
+    requirements = ["requirements.txt"],
+    lumesof_deps = [
+        ":kubernetes_api_lib",
+        ":kubernetes_identity_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+lumesof_py_test(
+    name = "kubernetes_identity_test",
+    srcs = ["tests/kubernetes_identity_test.py"],
+    main = "tests/kubernetes_identity_test.py",
+    lumesof_deps = [
+        ":deployment_builder_lib",
+        ":kubernetes_test_fixtures_lib",
+        ":kubernetes_identity_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":kubernetes_site_packages",
+)
+
+lumesof_py_test(
+    name = "deployment_builder_test",
+    srcs = ["tests/deployment_builder_test.py"],
+    main = "tests/deployment_builder_test.py",
+    lumesof_deps = [
+        ":deployment_builder_lib",
+        ":kubernetes_test_fixtures_lib",
+        ":kubernetes_identity_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":kubernetes_site_packages",
+)
+
+lumesof_py_test(
+    name = "reconcile_recovery_test",
+    srcs = ["tests/reconcile_recovery_test.py"],
+    main = "tests/reconcile_recovery_test.py",
+    lumesof_deps = [
+        ":reconcile_recovery_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":kubernetes_site_packages",
+)
+
+lumesof_py_test(
+    name = "workload_status_test",
+    srcs = ["tests/workload_status_test.py"],
+    main = "tests/workload_status_test.py",
+    lumesof_deps = [
+        ":kubernetes_api_lib",
+        ":kubernetes_test_fixtures_lib",
+        ":kubernetes_identity_lib",
+        ":kubernetes_metrics_lib",
+        ":workload_status_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":kubernetes_site_packages",
+)
+
+lumesof_py_test(
+    name = "fake_kubernetes_api_identity_test",
+    srcs = ["tests/fake_kubernetes_api_identity_test.py"],
+    main = "tests/fake_kubernetes_api_identity_test.py",
+    lumesof_deps = [
+        ":kubernetes_api_lib",
+        ":kubernetes_test_fixtures_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":kubernetes_site_packages",
+)
+
+lumesof_py_test(
+    name = "kubernetes_client_adapter_test",
+    srcs = ["tests/kubernetes_client_adapter_test.py"],
+    main = "tests/kubernetes_client_adapter_test.py",
+    lumesof_deps = [
+        ":kubernetes_api_lib",
+        ":kubernetes_client_adapter_lib",
+    ],
+    pip_install = ":kubernetes_site_packages",
+)
+
+lumesof_py_test(
+    name = "kubernetes_executor_test",
+    srcs = ["tests/kubernetes_executor_test.py"],
+    main = "tests/kubernetes_executor_test.py",
+    lumesof_deps = [
+        ":deployment_builder_lib",
+        ":kubernetes_test_fixtures_lib",
+        ":kubernetes_api_lib",
+        ":kubernetes_executor_lib",
+        ":kubernetes_identity_lib",
+        ":kubernetes_metrics_lib",
+        ":reconcile_recovery_lib",
+        ":workload_status_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":kubernetes_site_packages",
+)
+
+lumesof_py_test(
+    name = "kubernetes_executor_controller_test",
+    srcs = ["tests/kubernetes_executor_controller_test.py"],
+    main = "tests/kubernetes_executor_controller_test.py",
+    lumesof_deps = [
+        ":kubernetes_api_lib",
+        ":kubernetes_test_fixtures_lib",
+        ":kubernetes_executor_controller_lib",
+        ":kubernetes_executor_lib",
+        ":kubernetes_identity_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":kubernetes_site_packages",
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

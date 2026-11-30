@@ -1,0 +1,270 @@
+// The Security Controller's workload-facing gRPC surface.
+//
+// This is the API of
+// `//lumecode/actgraph/security_controller/SECURITY_CONTROLLER_DESIGN.md` §8.3.
+// It is served on the ClusterIP Service `security-controller` in the control
+// namespace, port 50076; the health port of §8.4 is separate and unexposed.
+//
+// Every RPC on this service carries the calling pod's projected Kubernetes
+// ServiceAccount token, audience `security-controller`, which the Security
+// Controller has the API server review (§8.3, "Admission" and "Token
+// exchange"). What a caller may call follows from its ServiceAccount: the four
+// admission RPCs below and `FetchJobArtifact` admit only the control
+// namespace's `flow-server`, and `MintAccessToken` admits every ServiceAccount
+// the exchange maps. No RPC accepts a Lumesof service access token.
+//
+// `AdmitJob` does not fail for a refusal. Flow Server has to tell the user why
+// a job was not admitted, and a gRPC status carries a string rather than a
+// reason it can branch on, so the outcome is in the response and only
+// malformed requests and failed authentication are statuses.
+
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.security_controller.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service SecurityControllerService {
+  // Admit a job to run as the identities its capability token grants.
+  rpc AdmitJob(AdmitJobRequest) returns (AdmitJobResponse);
+
+  // Where one admitted identity's operator pods run. Called immediately
+  // before each operator launch, so a pod is never created in a namespace the
+  // job was not admitted for or that does not exist yet.
+  rpc ResolveServiceAccount(ResolveServiceAccountRequest)
+      returns (ResolveServiceAccountResponse);
+
+  // Drop an admitted token's identity references. Called when the job that
+  // token admitted ends for any reason, and idempotent: a token that is not
+  // held is not an error.
+  rpc ReleaseJob(ReleaseJobRequest) returns (ReleaseJobResponse);
+
+  // Reconcile against Flow Server's full set of live jobs, taken at `as_of`.
+  // Covers a Flow Server that crashed between a job ending and `ReleaseJob`.
+  rpc ReportLiveJobs(ReportLiveJobsRequest) returns (ReportLiveJobsResponse);
+
+  // Exchange the calling pod's projected ServiceAccount token for a Lumesof
+  // service access token for the identity that pod runs as. The bearer here
+  // is the projected Kubernetes token, never a Lumesof one.
+  rpc MintAccessToken(MintAccessTokenRequest) returns (MintAccessTokenResponse);
+
+  // Fetch a job submitted by LORe reference, with the cluster's `image-puller`
+  // token, after verifying the submitter's launch capability token without
+  // consuming it (§8.3, "Job artifact fetch"). Like the admission RPCs it
+  // carries the projected ServiceAccount token and admits only `flow-server`:
+  // the service is reachable from every identity namespace, and any other
+  // caller would be using this controller as an `image-puller` fetch proxy.
+  rpc FetchJobArtifact(FetchJobArtifactRequest)
+      returns (FetchJobArtifactResponse);
+}
+
+message AdmitJobRequest {
+  // No job id: the job does not exist yet. Flow Server admits first and then
+  // inserts a row whose id the flow database generates, so there is nothing to
+  // name here and nothing for a caller to choose. The capability token is
+  // bound to the *submission* -- the DAG bytes, the init-args overrides and
+  // the node pool -- and Flow Server has already compared that hash, and the
+  // token's subject against the owner, before calling.
+  reserved 1;
+  reserved "job_id";
+
+  // The identities the job's operators actually resolve to, canonical service
+  // principals. Must be a subset of the token's.
+  repeated string service_principals = 2;
+  // The job capability token, minted by the Capability Token Service.
+  string capability_token = 3;
+}
+
+message AdmitJobResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    ADMITTED = 1;
+    // The token itself did not verify: signature, key, issuer, audience,
+    // lifetime, or shape.
+    REJECTED_TOKEN = 2;
+    // The token verified but does not grant an identity the job resolved to.
+    REJECTED_IDENTITY_NOT_GRANTED = 3;
+    // This token's `jti` was already burned by an earlier admission. Not a
+    // refusal: the usual cause is Flow Server retrying a SubmitJob whose
+    // response it lost, and the correct answer is the job the first admission
+    // produced, which Flow Server finds by this token id. A genuine replay is
+    // told apart from a retry there, by comparing the stored submission, and
+    // not here, because this service does not hold it. Answered even for a
+    // token that has since expired, so a lost response stays recoverable for
+    // as long as the burnt `jti` is retained.
+    ALREADY_ADMITTED = 6;
+    // A requested principal's identity row is pinned to an incarnation that
+    // has ended -- the identity was deleted, or its name recreated as a new
+    // identity -- and jobs admitted under that incarnation still run on this
+    // cluster. Not retriable until they end: those jobs are never moved to the
+    // successor, and the successor gets a fresh row only once the ended one
+    // holds no reference (design §8.3, *Incarnation pinning*, Block).
+    REJECTED_IDENTITY_ENDED = 7;
+    // 4 was `REJECTED_REPLAY` and 5 was `REJECTED_JOB_MISMATCH`. Both are gone
+    // and neither number is reused: `ALREADY_ADMITTED` is the opposite of a
+    // rejection, so an old client that still read 4 as "refused" would turn
+    // every recoverable retry into a permanent failure.
+    reserved 4, 5;
+    reserved "REJECTED_REPLAY", "REJECTED_JOB_MISMATCH";
+  }
+
+  Outcome outcome = 1;
+  // Human-readable and safe to surface: it names principals and outcomes,
+  // never token or key material. Empty when the job was admitted.
+  string reason = 2;
+  // One entry per requested identity, only when `outcome` is `ADMITTED`.
+  repeated AdmittedIdentity identities = 3;
+  // The verified `jti` of the capability token, set whenever the token
+  // verified -- so on `ADMITTED` and on `ALREADY_ADMITTED` alike. This is the
+  // key Flow Server stores on the job row and passes back on every later call
+  // about it. Returned rather than read out of the token by Flow Server for
+  // the same reason `MintAccessTokenResponse` returns an expiry: a caller that
+  // parses claims out of a token it did not verify is a verifier bypass with
+  // one more copy of the parsing code.
+  string capability_token_id = 4;
+}
+
+message AdmittedIdentity {
+  string service_principal = 1;
+  string namespace = 2;
+  string service_account_name = 3;
+  // False until the identity's namespace and ServiceAccount exist with their
+  // full posture. Flow Server must not launch into a namespace that is not
+  // ready; `ResolveServiceAccount` is the call that waits on it.
+  bool kubernetes_objects_ready = 4;
+}
+
+message ResolveServiceAccountRequest {
+  // 1 was `job_id`, a flow-database key this service has never seen. The
+  // replacement takes a new number rather than the old one: the two are both
+  // UUID strings, so a peer on the wrong side of this change would send a job
+  // id and have it silently read as a token id.
+  reserved 1;
+  reserved "job_id";
+
+  // The `jti` of the capability token the job was admitted under, as Flow
+  // Server stored it on the job row.
+  string capability_token_id = 3;
+  string service_principal = 2;
+}
+
+message ResolveServiceAccountResponse {
+  string namespace = 1;
+  string service_account_name = 2;
+}
+
+message ReleaseJobRequest {
+  // 1 was `job_id`. New number for the same reason as above: both are UUID
+  // strings, so reuse would be a silent misread rather than a parse failure.
+  reserved 1;
+  reserved "job_id";
+
+  // The admitted token to drop the identity references of.
+  string capability_token_id = 2;
+}
+
+message ReleaseJobResponse {}
+
+message ReportLiveJobsRequest {
+  // 1 was `live_job_ids`. Reusing it would be worse here than anywhere else on
+  // this service: this list decides what gets *released*, so a peer that sent
+  // job ids into a field read as token ids would release every live job.
+  reserved 1;
+  reserved "live_job_ids";
+
+  // The capability token ids of every job Flow Server still considers live.
+  repeated string live_capability_token_ids = 3;
+  // When the live set was taken. Required: a job admitted while the snapshot
+  // was in flight could not have appeared in it and must not be released.
+  google.protobuf.Timestamp as_of = 2;
+}
+
+message ReportLiveJobsResponse {
+  reserved 1;
+  reserved "released_job_ids";
+
+  repeated string released_capability_token_ids = 2;
+}
+
+// Design §8.3. The subject is never a field: it always follows the
+// ServiceAccount the TokenReview reports, so there is no way to ask for another
+// principal's credential.
+message MintAccessTokenRequest {
+  // The audience the minted token carries. Empty means the environment's
+  // ordinary audience (`LUMESOF_ORDINARY_AUDIENCE`, identity design §4.4,
+  // §4.5), which may also be named. The only other accepted value is the
+  // identity audience this Security Controller was started with
+  // (`LUMESOF_IDENTITY_AUDIENCE`), which is what a WORKLOAD presents to oidc-grpc to
+  // federate outbound (OIDC design §18; identity design §15.1 item 5). It is
+  // minted for a WORKLOAD identity only: Flow Server's own pod asking for it is
+  // refused with INVALID_ARGUMENT before its key is unwrapped. Any other value
+  // is refused with INVALID_ARGUMENT before the projected token is reviewed
+  // and before any key is unwrapped.
+  string audience = 1;
+}
+
+message MintAccessTokenResponse {
+  // A Lumesof service access token for the calling pod's identity.
+  string token = 1;
+  // When it expires, seconds since the epoch. Returned by the minter rather
+  // than decoded from the token: a caller that parses an unverified token to
+  // learn its expiry is one copy away from being a verifier bypass.
+  int64 expires_at_unix = 2;
+  // The environment's ordinary audience (`LUMESOF_ORDINARY_AUDIENCE`, e.g.
+  // `lumesof-staging.dev`), set on every successful mint whatever audience was
+  // requested. It is also the Lumesof domain a workload builds endpoint hosts
+  // from: `creds.api.<ordinary_audience>` (identity design §9.4, SCP design
+  // §6.6). Empty from a Security Controller older than this field.
+  string ordinary_audience = 3;
+}
+
+message FetchJobArtifactRequest {
+  // The LORe instance slug the job was pushed to. Must be one OCI path
+  // component (`[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*`, the grammar lumectl's
+  // `lore/names.py` applies); anything else is INVALID_ARGUMENT before any
+  // check of the token or any LORe request.
+  string lore_instance = 1;
+  // The job's name: the repository `<lore_instance>/jobs/<job_name>`. Must be
+  // one OCI path component (`[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*`, the
+  // grammar lumectl's `lore/names.py` applies); anything else is
+  // INVALID_ARGUMENT before any check of the token or any LORe request.
+  string job_name = 2;
+  // The manifest digest, `sha256:<64 hex>`. A tag is refused INVALID_ARGUMENT:
+  // a tag moves, and a submission must not.
+  string manifest_digest = 3;
+  // The submitter's launch capability token, as Flow Server received it. It
+  // is verified, never consumed: `AdmitJob` burns it later.
+  string capability_token = 4;
+}
+
+message FetchJobArtifactResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // Every check passed; `job_bytes` is the job layer.
+    FETCHED = 1;
+    // The capability token did not verify; LORe was not asked.
+    REJECTED_TOKEN = 2;
+    // LORe answered 404: no such instance, repository or manifest.
+    NOT_FOUND = 3;
+    // LORe answered 403, and only that.
+    FORBIDDEN = 4;
+    // The fetched content failed verification: digest, shape, size, cap.
+    INVALID_ARTIFACT = 5;
+    // Anything else, retryable: a LORe 401, 412, 400 or 5xx, any storage-leg
+    // status, a transport error, the deadline, no `image-puller` token yet.
+    UNAVAILABLE = 6;
+    // No `--lore-registry-host`, or the `fake` authority, which LORe does not
+    // trust.
+    NOT_CONFIGURED = 7;
+  }
+  Outcome outcome = 1;
+  // The verified job bytes; set only on FETCHED.
+  bytes job_bytes = 2;
+  // The layer's digest and size; set only on FETCHED.
+  string layer_digest = 3;
+  int64 size_bytes = 4;
+  // Why, for every outcome but FETCHED: the fetch stage and the HTTP status or
+  // error type. Never a URL, a token or a token claim.
+  string message = 5;
+}

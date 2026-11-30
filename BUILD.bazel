@@ -1,0 +1,12 @@
+# workspace_status.sh is data for //bazel/pkg:workspace_status_test.
+exports_files(
+    ["workspace_status.sh"],
+    visibility = ["//bazel/pkg:__pkg__"],
+)
+
+# For //bazel:test_home_test, so an edit of .bazelrc selects the test that guards
+# its per-test HOME line.
+exports_files(
+    [".bazelrc"],
+    visibility = ["//bazel:__pkg__"],
+)

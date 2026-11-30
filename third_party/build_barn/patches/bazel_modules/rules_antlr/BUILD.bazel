@@ -1,0 +1,6 @@
+# This file makes the patch files in this directory available as Bazel targets.
+exports_files([
+    "antlr-4.10.diff",
+    "bzlmod.diff",
+    "cc-info-load.diff",
+])

@@ -1,0 +1,5 @@
+# Test-only PyPI requirements of `doc_search_shape_test`, named only on its lock.
+#
+# `docker`: the `StandaloneGraphTestDriver` constructs the local operator
+# executor, which talks to the host's Docker daemon.
+docker

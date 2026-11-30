@@ -1,0 +1,10 @@
+-- Modify "tab_flow_jobs" table
+ALTER TABLE "public"."tab_flow_jobs" ADD CONSTRAINT "chk__tab_flow_jobs__debug_hold_requires_debug" CHECK ((debug_hold_seconds IS NULL) OR debug_enabled), ADD CONSTRAINT "chk__tab_flow_jobs__debug_hold_seconds_nonneg" CHECK ((debug_hold_seconds IS NULL) OR (debug_hold_seconds >= 0)), ADD CONSTRAINT "chk__tab_flow_jobs__debug_hold_until_requires_finite_hold" CHECK ((debug_hold_until IS NULL) OR (COALESCE(debug_hold_seconds, (0)::bigint) > 0)), ADD COLUMN "debug_hold_seconds" bigint NULL, ADD COLUMN "debug_hold_until" timestamptz NULL;
+-- Create index "idx__tab_flow_jobs__debug_hold_until" to table: "tab_flow_jobs"
+CREATE INDEX "idx__tab_flow_jobs__debug_hold_until" ON "public"."tab_flow_jobs" ("debug_hold_until") WHERE (debug_hold_until IS NOT NULL);
+-- Set comment to column: "debug_enabled" on table: "tab_flow_jobs"
+COMMENT ON COLUMN "public"."tab_flow_jobs"."debug_enabled" IS 'Whether debug mode was requested for this job at StartJob, so cleanup paths without the StartJob call frame can honor the choice. Equals debug_hold_seconds IS NOT NULL for rows Flow Server writes with the hold; a row with debug_enabled = true and a NULL hold (written before the hold existed) is held indefinitely (boundary design §9.2).';
+-- Set comment to column: "debug_hold_seconds" on table: "tab_flow_jobs"
+COMMENT ON COLUMN "public"."tab_flow_jobs"."debug_hold_seconds" IS 'Debug hold requested at StartJob: NULL no hold, 0 held indefinitely until DeleteJob, N seconds held after the job stops (boundary design §9.2). debug_enabled equals this being non-NULL for rows Flow Server writes with the hold; debug_enabled = true with a NULL hold (a row written before the hold existed) is held indefinitely.';
+-- Set comment to column: "debug_hold_until" on table: "tab_flow_jobs"
+COMMENT ON COLUMN "public"."tab_flow_jobs"."debug_hold_until" IS 'When the debug-hold GC releases the preserved job; written when Flow Server preserves a failed job with a finite hold; NULL while running, with no hold, or with an indefinite hold.';

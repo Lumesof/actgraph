@@ -1,0 +1,858 @@
+load("//bazel/litgen:rules.bzl", "lumesof_litgen_bindings")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_proto_grpc_cpp//:defs.bzl", "cpp_grpc_library", "cpp_proto_library")
+
+package(default_visibility = ["//visibility:public"])
+
+cpp_proto_library(
+    name = "opnet_substrate_proto_cc",
+    protos = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:opnet_substrate_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+)
+
+cpp_grpc_library(
+    name = "opnet_substrate_cc_grpc",
+    protos = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:opnet_substrate_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto",
+    ],
+)
+
+cc_library(
+    name = "braft_opnet_substrate_flags",
+    srcs = ["braft_opnet_substrate_flags.cc"],
+    hdrs = ["braft_opnet_substrate_flags.h"],
+    deps = [
+        "//lumecode/base/cc/braft_utils:campaign_hold_bounds",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:strings",
+        # Defines --raft_enable_leader_lease, which validateCampaignHoldFlags
+        # reads.
+        "@braft//:braft",
+        "@gflags//:gflags",
+    ],
+)
+
+cc_test(
+    name = "braft_opnet_substrate_flags_test",
+    srcs = ["tests/braft_opnet_substrate_flags_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":braft_opnet_substrate_flags",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:string_view",
+        "@gflags//:gflags",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_codec_adapters",
+    srcs = ["opnet_substrate_codec_adapters.cc"],
+    hdrs = ["opnet_substrate_codec_adapters.h"],
+    deps = [
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:snapshot_interfaces",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_snapshot_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_target_utils",
+    srcs = ["opnet_substrate_target_utils.cc"],
+    hdrs = ["opnet_substrate_target_utils.h"],
+    deps = [
+        "//lumecode/base/cc/net:net_targets",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:mutation_fence_message",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:cord",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_conditional_log",
+    srcs = ["opnet_substrate_conditional_log.cc"],
+    hdrs = ["opnet_substrate_conditional_log.h"],
+    deps = [
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "log_synchronized_time_source",
+    srcs = ["log_synchronized_time_source.cc"],
+    hdrs = ["log_synchronized_time_source.h"],
+    deps = ["@abseil-cpp//absl/log:absl_log"],
+)
+
+# Connection IDs and node bind tokens from the per-job key (multi-queue design
+# §6.4, substrate design §16).
+cc_library(
+    name = "opnet_connection_capability",
+    srcs = ["opnet_connection_capability.cc"],
+    hdrs = ["opnet_connection_capability.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "//third_party/openssl:crypto",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_state_machine_adapter",
+    srcs = ["opnet_substrate_state_machine_adapter.cc"],
+    hdrs = ["opnet_substrate_state_machine_adapter.h"],
+    deps = [
+        "//lumecode/base/cc/braft_utils:leader_start_latency_stats",
+        ":braft_opnet_substrate_flags",
+        ":log_synchronized_time_source",
+        ":opnet_connection_capability",
+        ":opnet_substrate_codec_adapters",
+        ":opnet_substrate_proto_cc",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:replicated_state_machine_service",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:kv_store_table",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_snapshot_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:mutation_fence_message",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:promise_arena",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@protobuf//:protobuf",
+    ],
+)
+
+# The interface the node service delegates CheckpointReplica and
+# GetReplicaStatus to. Header-only and free of braft, so the node service does
+# not link braft and brpc into every binary that serves it.
+cc_library(
+    name = "opnet_substrate_replica_checkpoint",
+    hdrs = ["opnet_substrate_replica_checkpoint.h"],
+    deps = [
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_replica_checkpointer",
+    srcs = ["opnet_substrate_replica_checkpointer.cc"],
+    hdrs = ["opnet_substrate_replica_checkpointer.h"],
+    deps = [
+        ":opnet_substrate_replica_checkpoint",
+        "//lumecode/base/cc/braft_utils:braft_node",
+        "@abseil-cpp//absl/log:absl_check",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_manager_service",
+    srcs = ["opnet_substrate_manager_service.cc"],
+    hdrs = ["opnet_substrate_manager_service.h"],
+    deps = [
+        ":opnet_connection_capability",
+        ":opnet_substrate_cc_grpc",
+        ":opnet_substrate_state_machine_adapter",
+        ":opnet_substrate_target_utils",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@grpc",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_manager_client",
+    srcs = ["opnet_substrate_manager_client.cc"],
+    hdrs = ["opnet_substrate_manager_client.h"],
+    deps = [
+        ":opnet_substrate_cc_grpc",
+        ":opnet_substrate_target_utils",
+        "//lumecode/base/cc/net:net_targets",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:mutation_fence_message",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@grpc",
+    ],
+)
+
+# The call deadlock condition and its grace period (substrate design §15.2).
+cc_library(
+    name = "opnet_call_deadlock_detector",
+    srcs = ["opnet_call_deadlock_detector.cc"],
+    hdrs = ["opnet_call_deadlock_detector.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_node_service",
+    srcs = ["opnet_substrate_node_service.cc"],
+    hdrs = ["opnet_substrate_node_service.h"],
+    deps = [
+        "//lumecode/base/cc/braft_utils:leader_start_latency_stats",
+        ":opnet_call_deadlock_detector",
+        ":opnet_connection_capability",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:packed_uuid",
+        "@abseil-cpp//absl/container:btree",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        ":braft_opnet_substrate_flags",
+        ":opnet_substrate_conditional_log",
+        ":opnet_substrate_cc_grpc",
+        ":opnet_substrate_replica_checkpoint",
+        ":opnet_substrate_state_machine_adapter",
+        ":opnet_substrate_target_utils",
+        "@abseil-cpp//absl/log:absl_check",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly:cancellation_token",
+        "@folly//folly/container:evicting_cache_map",
+        "@folly//folly/coro:baton",
+        "@folly//folly/coro:current_executor",
+        "@folly//folly/coro:sleep",
+        "@folly//folly/coro:task",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@folly//folly/futures:core",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:uuid_validation",
+        "@grpc",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_node_client",
+    srcs = ["opnet_substrate_node_client.cc"],
+    hdrs = ["opnet_substrate_node_client.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        ":opnet_substrate_cc_grpc",
+        ":opnet_substrate_node_stream_client",
+        ":opnet_substrate_target_utils",
+        "//lumecode/base/cc/net:net_targets",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:mutation_fence_message",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@grpc",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_stream_traits",
+    srcs = ["opnet_substrate_stream_traits.cc"],
+    hdrs = ["opnet_substrate_stream_traits.h"],
+    deps = [
+        ":opnet_substrate_cc_grpc",
+        ":opnet_substrate_target_utils",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@grpc",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_handshake_latency_recorder",
+    srcs = ["opnet_substrate_handshake_latency_recorder.cc"],
+    hdrs = ["opnet_substrate_handshake_latency_recorder.h"],
+    deps = [
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@gflags//:gflags",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_handshake_latency_recorder_test",
+    srcs = ["tests/opnet_substrate_handshake_latency_recorder_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":opnet_substrate_handshake_latency_recorder",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "opnet_substrate_node_stream_client",
+    srcs = ["opnet_substrate_node_stream_client.cc"],
+    hdrs = ["opnet_substrate_node_stream_client.h"],
+    deps = [
+        ":opnet_connection_capability",
+        ":opnet_substrate_cc_grpc",
+        ":opnet_substrate_handshake_latency_recorder",
+        ":opnet_substrate_target_utils",
+        ":opnet_substrate_stream_traits",
+        "//lumecode/base/cc/net:net_targets",
+        "//lumecode/base/cc/grpc_utils:grpc_multiplexed_stream",
+        "//lumecode/base/cc/logging:log_macros",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:mutation_fence_message",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly:cancellation_token",
+        "@folly//folly/coro:mutex",
+        "@abseil-cpp//absl/random:random",
+        "@folly//folly/coro:sleep",
+        "@folly//folly/coro:task",
+        "@folly//folly/coro:timeout",
+        "@folly//folly/coro:with_cancellation",
+        "@folly//folly/futures:core",
+        "@gflags//:gflags",
+        "@grpc",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_target_utils_test",
+    srcs = ["tests/opnet_substrate_target_utils_test.cc"],
+    deps = [
+        ":opnet_substrate_target_utils",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:cord",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Substrate design §7.1 on simulated nodes with injected clocks.
+cc_test(
+    name = "log_synchronized_time_source_test",
+    srcs = ["tests/log_synchronized_time_source_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":log_synchronized_time_source",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "opnet_connection_capability_test",
+    srcs = ["tests/opnet_connection_capability_test.cc"],
+    deps = [
+        ":opnet_connection_capability",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_state_machine_adapter_test",
+    srcs = [
+        "tests/opnet_substrate_state_machine_adapter_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":opnet_connection_capability",
+        ":opnet_substrate_codec_adapters",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:mutation_fence_message",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@googletest//:gtest_main",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_grpc_integration_test",
+    srcs = [
+        "tests/opnet_substrate_grpc_integration_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":opnet_substrate_manager_client",
+        ":opnet_substrate_manager_service",
+        ":opnet_substrate_node_client",
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_node_stream_client",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:determinism_digest",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_snapshot_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:mutation_fence_message",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@googletest//:gtest_main",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+# Substrate design §14.2 on real braft replicas in this process: the replica
+# checkpoint and status RPCs, with every fsync recorded and performed for real.
+cc_test(
+    name = "opnet_substrate_replica_checkpoint_test",
+    srcs = ["tests/opnet_substrate_replica_checkpoint_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":opnet_substrate_cc_grpc",
+        ":opnet_substrate_codec_adapters",
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_replica_checkpoint",
+        ":opnet_substrate_replica_checkpointer",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:braft_node",
+        "//lumecode/base/cc/braft_utils:deterministic_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:file_syncer",
+        "//lumecode/base/cc/braft_utils:posix_file_syncer",
+        "//lumecode/base/cc/braft_utils:recording_file_syncer",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_snapshot_proto_cc",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/log:globals",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:strings",
+        "@brpc//:brpc",
+        "@googletest//:gtest",
+        "@grpc",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_promise_integration_test",
+    srcs = [
+        "tests/opnet_substrate_promise_integration_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":braft_opnet_substrate_flags",
+        ":opnet_substrate_manager_client",
+        ":opnet_substrate_manager_service",
+        ":opnet_substrate_node_client",
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+# Node bind tokens and call operations over the real services and clients
+# (substrate design §12 item 6, §15.1, §16), with the log sweep's capture.
+cc_test(
+    name = "opnet_substrate_bind_token_and_call_integration_test",
+    srcs = [
+        "tests/opnet_substrate_bind_token_and_call_integration_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    # The conditional log sites are part of the sweep, so they run.
+    env = {"LUMESOF_OPNET_SUBSTRATE_CONDITIONAL_LOG_ENABLED": "true"},
+    deps = [
+        ":braft_opnet_substrate_flags",
+        ":opnet_connection_capability",
+        ":opnet_substrate_manager_client",
+        ":opnet_substrate_manager_service",
+        ":opnet_substrate_node_client",
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:determinism_digest",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_snapshot_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:promise_arena",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/cleanup:cleanup",
+        "@abseil-cpp//absl/log:globals",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+# Declared KV stores over the real services and clients (substrate design
+# §12 item 7, §17), with the log sweep's capture.
+cc_test(
+    name = "opnet_substrate_kv_integration_test",
+    srcs = [
+        "tests/opnet_substrate_kv_integration_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    # The conditional log sites are part of the sweep, so they run.
+    env = {"LUMESOF_OPNET_SUBSTRATE_CONDITIONAL_LOG_ENABLED": "true"},
+    deps = [
+        ":braft_opnet_substrate_flags",
+        ":opnet_connection_capability",
+        ":opnet_substrate_manager_client",
+        ":opnet_substrate_manager_service",
+        ":opnet_substrate_node_client",
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_node_stream_client",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:braft_opnet_state_machine_flags",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:globals",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@googletest//:gtest_main",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "opnet_call_deadlock_detector_test",
+    srcs = ["tests/opnet_call_deadlock_detector_test.cc"],
+    deps = [
+        ":opnet_call_deadlock_detector",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The leader's call deadlock detector (substrate design §15.2) over the real
+# services, clients and waiter registry.
+cc_test(
+    name = "opnet_substrate_call_deadlock_integration_test",
+    srcs = [
+        "tests/opnet_substrate_call_deadlock_integration_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":braft_opnet_substrate_flags",
+        ":opnet_call_deadlock_detector",
+        ":opnet_substrate_manager_client",
+        ":opnet_substrate_manager_service",
+        ":opnet_substrate_node_client",
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:deterministic_multi_queue_state_machine",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_command_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_result_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:promise_arena",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_scatter_gather_integration_test",
+    srcs = [
+        "tests/opnet_substrate_scatter_gather_integration_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":opnet_substrate_manager_client",
+        ":opnet_substrate_manager_service",
+        ":opnet_substrate_node_client",
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_node_stream_client_test",
+    srcs = [
+        # The client backs off with folly::coro::sleep, which needs the folly
+        # singletons registered.
+        "tests/opnet_substrate_folly_test_main.cc",
+        "tests/opnet_substrate_node_stream_client_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_node_stream_client",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly:singleton",
+        "@googletest//:gtest",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+# A substrate replica reduced to its data-plane stream, scripted per test:
+# the stream client's and the sidecar's failover tests.
+cc_library(
+    name = "scripted_substrate_node",
+    testonly = True,
+    hdrs = ["tests/scripted_substrate_node.h"],
+    visibility = ["//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:__pkg__"],
+    deps = [
+        ":opnet_substrate_cc_grpc",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+cc_test(
+    name = "opnet_substrate_node_stream_client_failover_test",
+    srcs = [
+        "tests/opnet_substrate_folly_test_main.cc",
+        "tests/opnet_substrate_node_stream_client_failover_test.cc",
+        "tests/fake_replicated_executor.h",
+    ],
+    deps = [
+        ":opnet_substrate_node_service",
+        ":opnet_substrate_node_stream_client",
+        ":opnet_substrate_cc_grpc",
+        ":opnet_substrate_state_machine_adapter",
+        "//lumecode/base/cc/braft_utils:codec_interfaces",
+        "//lumecode/base/cc/braft_utils:replicated_command_executor",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:multi_queue_common_proto_cc",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine:queue_common_proto_cc",
+        ":scripted_substrate_node",
+        "@abseil-cpp//absl/status:status",
+        "@folly//folly/coro:baton",
+        "@folly//folly/coro:blocking_wait",
+        "@folly//folly/coro:sleep",
+        "@folly//folly/coro:task",
+        "@folly//folly/executors:cpu_thread_pool_executor",
+        "@folly//folly:singleton",
+        "@googletest//:gtest",
+        "@grpc",
+        "@protobuf//:protobuf",
+    ],
+)
+
+lumesof_litgen_bindings(
+    name = "opnet_substrate_manager_client_py_bindings",
+    headers = ["opnet_substrate_manager_client.h"],
+    module_name = "opnet_substrate_manager_client",
+)
+
+lumesof_litgen_bindings(
+    name = "opnet_substrate_node_client_py_bindings",
+    headers = ["opnet_substrate_node_client.h"],
+    module_name = "opnet_substrate_node_client",
+)
+
+lumesof_py_library(
+    name = "opnet_substrate_sync_client",
+    srcs = ["opnet_substrate_sync_client.py"],
+    lumesof_deps = [
+        "//lumecode/actgraph/runtime/v1/config_query_server:client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:ingress_promise_namespace",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate_py_pb2",
+    ],
+)
+
+lumesof_py_test(
+    name = "opnet_substrate_sync_client_test",
+    srcs = ["tests/opnet_substrate_sync_client_test.py"],
+    main = "tests/opnet_substrate_sync_client_test.py",
+    lumesof_deps = [":opnet_substrate_sync_client"],
+    pip_install = "//lumecode/actgraph/runtime/v1/opnet:opnet_server_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+    ],
+)
+
+# Keyed sync calls against a real braft substrate replica (boundary design
+# section 11): replay after completion, in flight and after a restart, a reply
+# redelivered and stored by the next session, a reply over the inline limit,
+# a scatter another request landed first, and the live-root quota.
+lumesof_py_test(
+    name = "opnet_substrate_sync_client_keyed_integration_test",
+    srcs = ["tests/opnet_substrate_sync_client_keyed_integration_test.py"],
+    data = ["//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main"],
+    lumesof_deps = [
+        ":opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/opnet:ingress_promise_namespace",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+    ],
+    main = "tests/opnet_substrate_sync_client_keyed_integration_test.py",
+    pip_install = ":opnet_substrate_sync_client_keyed_integration_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate_py_pb2",
+        "@rules_python//python/runfiles",
+    ],
+    # One substrate replica for the class; its raft port is a free loopback port.
+    tags = ["exclusive"],
+)
+
+lumesof_req_lock(
+    name = "opnet_substrate_sync_client_keyed_integration_test_requirements",
+    lockfile = "opnet_substrate_sync_client_keyed_integration_test_requirements.lock",
+    requirements = [
+        ":opnet_substrate_sync_client",
+        "protobuf_bound_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "opnet_substrate_sync_client_keyed_integration_test_site_packages",
+    lockfile = "opnet_substrate_sync_client_keyed_integration_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

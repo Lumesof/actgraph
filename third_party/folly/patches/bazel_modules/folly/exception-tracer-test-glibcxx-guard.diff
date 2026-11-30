@@ -1,0 +1,11 @@
+--- folly/debugging/exception_tracer/test/ExceptionTracerTest.cpp
++++ folly/debugging/exception_tracer/test/ExceptionTracerTest.cpp
+@@ -19,7 +19,7 @@
+ 
+ #include <folly/debugging/exception_tracer/ExceptionTracer.h>
+ 
+-#if FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF
++#if FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF && defined(__GLIBCXX__)
+ 
+ // clang-format off
+ [[noreturn]] void bar() {

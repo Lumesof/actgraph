@@ -1,0 +1,138 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+# CTS's official client (CTS design §9): the Security Controller verifies
+# capability tokens through it, and lumectl mints through it.
+
+lumesof_py_library(
+    name = "contract",
+    srcs = ["contract.py"],
+    lumesof_deps = [
+        "//lumecode/iam/capability_token_service/keys:jwks",
+        "//lumecode/iam/common:jose_codec",
+    ],
+    # `cryptography` only: `contract.py` imports no `httpx`, and the keys
+    # package's tests link it under a lock that holds none.
+    requirements = ["contract_requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "client",
+    srcs = ["client.py"],
+    lumesof_deps = [
+        ":contract",
+        # `NetTarget.parseTarget`, for a `unix:///` base URL.
+        "//lumecode/base/python/net:pylib",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "key_cache",
+    srcs = ["key_cache.py"],
+    # `CtsApiError`, to log a failed fetch's status and code.
+    lumesof_deps = [":contract"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "verifier",
+    srcs = ["verifier.py"],
+    lumesof_deps = [
+        ":key_cache",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:verifier",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+# One lock for the libraries and their tests: the package has no binary, so
+# the test-only FastAPI reaches no image.
+lumesof_req_lock(
+    name = "cts_api_requirements",
+    lockfile = "cts_api_requirements.lock",
+    requirements = [
+        # Listed explicitly, not inherited: `lumesof_deps` links a library in
+        # but contributes nothing to the lock.
+        ":client",
+        ":contract",
+        ":key_cache",
+        ":verifier",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/iam/capability_token_service/keys:jwks",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "cts_api_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "contract_test",
+    srcs = ["tests/test_contract.py"],
+    lumesof_deps = [
+        ":contract",
+        "//lumecode/iam/capability_token_service/keys:jwks",
+        "//lumecode/iam/common:jose_codec",
+    ],
+    main = "tests/test_contract.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "client_test",
+    srcs = ["tests/test_client.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":client",
+        ":contract",
+        "//lumecode/iam/capability_token_service/keys:jwks",
+        "//lumecode/iam/http_token_transport:basic_token",
+        "//lumecode/iam/job_capability_tokens:minter",
+    ],
+    main = "tests/test_client.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "key_cache_test",
+    srcs = ["tests/test_key_cache.py"],
+    lumesof_deps = [
+        ":client",
+        ":contract",
+        ":key_cache",
+        "//lumecode/iam/capability_token_service/keys:jwks",
+    ],
+    main = "tests/test_key_cache.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "verifier_test",
+    srcs = ["tests/test_verifier.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":client",
+        ":contract",
+        ":key_cache",
+        ":verifier",
+        "//lumecode/iam/capability_token_service/keys:jwks",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+    ],
+    main = "tests/test_verifier.py",
+    pip_install = ":site_packages",
+)

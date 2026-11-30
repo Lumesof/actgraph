@@ -1,0 +1,210 @@
+load("//bazel/python:rules.bzl", "lumesof_pip_install", "lumesof_py_binary", "lumesof_py_library", "lumesof_py_test", "lumesof_req_lock")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(
+    srcs = ["launch_test.sh"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "smoke_flow",
+    srcs = ["smoke_flow.py"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+    ],
+    lumesof_deps = [
+        "//lumesof:examples_lib",
+        "//lumesof:actgraph_lib",
+        "//lumecode/test_apps/smoke_test:cluster_api_access",
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+    ],
+)
+
+lumesof_py_library(
+    name = "launch_test_main_lib",
+    srcs = ["launch_test_main.py"],
+    lumesof_deps = [
+        ":smoke_flow",
+        "//lumecode/test_apps/smoke_test:cluster_api_access",
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+    ],
+)
+
+# The launcher's lock: the SDK's closure (httpx) and what the capability token
+# source needs, named through the libraries that carry them; `lumesof_deps`
+# alone contributes nothing to a lock.
+lumesof_req_lock(
+    name = "launch_test_bin_requirements",
+    lockfile = "launch_test_bin_requirements.lock",
+    requirements = [":launch_test_main_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "launch_test_bin_site_packages",
+    lockfile = "launch_test_bin_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "launch_test_bin",
+    srcs = ["launch_test_main.py"],
+    main = "launch_test_main.py",
+    lumesof_deps = [
+        ":launch_test_main_lib",
+    ],
+    pip_install = ":launch_test_bin_site_packages",
+)
+
+lumesof_req_lock(
+    name = "smoke_flow_test_requirements",
+    lockfile = "tests/smoke_flow_test_requirements.lock",
+    requirements = [
+        ":smoke_flow",
+        "//lumecode/actgraph/local_state",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "smoke_flow_test_site_packages",
+    lockfile = "tests/smoke_flow_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "smoke_flow_test",
+    srcs = [
+        "tests/smoke_flow_test.py",
+    ],
+    main = "tests/smoke_flow_test.py",
+    lumesof_deps = [
+        ":smoke_flow",
+        "//lumecode/actgraph/local_state",
+    ],
+    pip_install = ":smoke_flow_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "launch_test_main_test_requirements",
+    lockfile = "tests/launch_test_main_test_requirements.lock",
+    requirements = [":launch_test_main_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "launch_test_main_test_site_packages",
+    lockfile = "tests/launch_test_main_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "launch_test_main_test",
+    srcs = ["tests/launch_test_main_test.py"],
+    main = "tests/launch_test_main_test.py",
+    lumesof_deps = [
+        ":launch_test_main_lib",
+    ],
+    pip_install = ":launch_test_main_test_site_packages",
+)
+
+# The SDK qualification run's tools (lumecode/test_apps/sdk_qualification/qualify.sh):
+# the DAG `lumectl jobs submit --dag-file` takes, and the requests `lumectl
+# requests submit-sync --payloads-file` sends with the check of their answers.
+lumesof_py_library(
+    name = "render_dag_lib",
+    srcs = ["render_dag.py"],
+    lumesof_deps = [":smoke_flow"],
+)
+
+lumesof_py_binary(
+    name = "render_dag",
+    srcs = ["render_dag.py"],
+    main = "render_dag.py",
+    lumesof_deps = [":render_dag_lib"],
+    pip_install = ":render_dag_site_packages",
+)
+
+lumesof_req_lock(
+    name = "render_dag_requirements",
+    lockfile = "render_dag_requirements.lock",
+    requirements = [":render_dag_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "render_dag_site_packages",
+    lockfile = "render_dag_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_library(
+    name = "qualification_payloads_lib",
+    srcs = ["qualification_payloads.py"],
+    lumesof_deps = [":smoke_flow"],
+    std_deps = ["//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2"],
+)
+
+lumesof_py_binary(
+    name = "qualification_payloads",
+    srcs = ["qualification_payloads.py"],
+    main = "qualification_payloads.py",
+    lumesof_deps = [":qualification_payloads_lib"],
+    pip_install = ":qualification_payloads_site_packages",
+)
+
+lumesof_req_lock(
+    name = "qualification_payloads_requirements",
+    lockfile = "qualification_payloads_requirements.lock",
+    requirements = [":qualification_payloads_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "qualification_payloads_site_packages",
+    lockfile = "qualification_payloads_requirements.lock",
+    tags = ["manual"],
+)
+
+# Both tools: the rendered DAG read back by lumectl's own --dag-file loader, and
+# written requests checked against answers right, wrong, failed and missing.
+lumesof_py_test(
+    name = "qualification_tools_test",
+    srcs = ["tests/qualification_tools_test.py"],
+    main = "tests/qualification_tools_test.py",
+    lumesof_deps = [
+        ":qualification_payloads_lib",
+        ":render_dag_lib",
+        "//lumecode/actgraph/lumectl:lumectl_lib",
+    ],
+    std_deps = ["//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2"],
+    pip_install = ":qualification_tools_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "qualification_tools_test_requirements",
+    lockfile = "tests/qualification_tools_test_requirements.lock",
+    requirements = [
+        ":qualification_payloads_lib",
+        ":render_dag_lib",
+        "//lumecode/actgraph/lumectl:lumectl_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "qualification_tools_test_site_packages",
+    lockfile = "tests/qualification_tools_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# This package's customer-path sources, read by
+# `//lumecode/actgraph/runtime/v1/cluster_api:customer_paths_cluster_api_only_test`:
+# none may reach a cluster except through its cluster API.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(["*.py", "*.sh"]),
+    visibility = ["//lumecode/actgraph/runtime/v1/cluster_api:__pkg__"],
+)

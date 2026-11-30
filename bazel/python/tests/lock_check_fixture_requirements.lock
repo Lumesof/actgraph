@@ -1,0 +1,6 @@
+#
+# Hand-written fixture lock. It is never installed, and the checker never reads
+# hashes, so the hashes below are placeholders.
+#
+protobuf==7.35.1 \
+    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000

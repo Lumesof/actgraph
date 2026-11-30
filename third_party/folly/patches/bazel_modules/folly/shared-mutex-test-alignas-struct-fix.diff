@@ -1,0 +1,33 @@
+--- folly/test/SharedMutexTest.cpp
++++ folly/test/SharedMutexTest.cpp
+@@ -555,8 +555,8 @@
+ template <template <typename> class Atom, typename Lock, typename Locker>
+ static void runContendedReaders(
+     size_t numOps, size_t numThreads, bool useSeparateLocks) {
+-  alignas(folly::hardware_destructive_interference_size) struct
+-      GlobalLockAndProtectedValue {
++  struct alignas(folly::hardware_destructive_interference_size)
++      GlobalLockAndProtectedValue {
+     Lock globalLock;
+     int valueProtectedByLock = 10;
+   };
+@@ -663,8 +663,8 @@
+     size_t numThreads,
+     double writeFraction,
+     bool useSeparateLocks) {
+-  alignas(folly::hardware_destructive_interference_size) struct
+-      GlobalLockAndProtectedValue {
++  struct alignas(folly::hardware_destructive_interference_size)
++      GlobalLockAndProtectedValue {
+     Lock globalLock;
+     int valueProtectedByLock = 0;
+   };
+@@ -1358,7 +1358,7 @@
+ // in turn with reader/writer conflict
+ template <typename Lock, template <typename> class Atom = atomic>
+ static void runPingPong(size_t numRounds, size_t burnCount) {
+-  alignas(folly::hardware_destructive_interference_size) struct PaddedLock {
++  struct alignas(folly::hardware_destructive_interference_size) PaddedLock {
+     Lock lock_;
+   };
+   array<PaddedLock, 3> paddedLocks;

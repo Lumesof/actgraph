@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+// This package is a wire identity, not a path, and keeps its original
+// lumecode.apps spelling even though the file now lives under
+// lumecode/test_apps. DESCRIPTOR.full_name feeds DAG port type URLs and packed
+// Any payloads, and the published operator images (whose registry names are
+// likewise pinned to the lumecode-apps-* spelling) carry the old full names;
+// renaming it would break a no-build launch against last-published images.
+package lumecode.apps.promise_smoketest;
+
+// One document sent through the sync job. The chunk worker runs one
+// `embed_chunk` task per chunk. The task for chunk 0 sleeps `slow_task_ms`
+// first, so the launch test can hold a task past the ack window.
+message Document {
+  string document_id = 1;
+  repeated string chunks = 2;
+  int64 slow_task_ms = 3;
+}
+
+// Input of the `embed_chunk` task.
+message ChunkTask {
+  string document_id = 1;
+  int32 chunk_index = 2;
+  string text = 3;
+  int64 sleep_ms = 4;
+}
+
+// Output of the `embed_chunk` task. `task_epoch` is the delivery attempt the
+// task ran with, so a value above 1 means the task was delivered again.
+message ChunkEmbedding {
+  string document_id = 1;
+  int32 chunk_index = 2;
+  string digest = 3;
+  int64 task_epoch = 4;
+}
+
+// Input of the `merge` task, which runs once every chunk task is done.
+message MergeTask {
+  string document_id = 1;
+  int32 chunk_count = 2;
+}
+
+// Output of the `merge` task.
+message MergeMarker {
+  string document_id = 1;
+  int32 chunk_count = 2;
+  int64 task_epoch = 3;
+}
+
+// What the chunk worker emits once every Promise is done. `embeddings` holds
+// each chunk task's value, in chunk order. `promises_replayed` is true when
+// every chunk Promise the activation made was one an earlier delivery of the
+// same input had already created.
+message MergedDocument {
+  string document_id = 1;
+  repeated ChunkEmbedding embeddings = 2;
+  MergeMarker merge_marker = 3;
+  bool promises_replayed = 4;
+}
+
+// What the collector emits, and so the sync reply. `times_seen` counts how
+// many times this collector process received this document so far. The
+// launch test prints it; the standalone test counts receipts in the logs.
+message CollectedDocument {
+  MergedDocument merged = 1;
+  int64 times_seen = 2;
+}

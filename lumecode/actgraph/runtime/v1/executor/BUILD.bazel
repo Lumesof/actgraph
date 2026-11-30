@@ -1,0 +1,254 @@
+# BUILD.bazel
+# Root Bazel file for the Executor package.
+
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load(
+    "@rules_proto_grpc_python//:defs.bzl",
+    "python_grpclib_library",
+    "python_proto_library",
+)
+load(
+    "//bazel/pkg:rules.bzl",
+    "lumesof_app_image",
+    "lumesof_oci_image",
+    "lumesof_oci_image_publish",
+)
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["BUILD.bazel"])
+
+proto_library(
+    name = "executor_types_proto",
+    srcs = ["executor_types.proto"],
+)
+
+python_proto_library(
+    name = "executor_types_py_pb2",
+    legacy_create_init = False,
+    protos = [":executor_types_proto"],
+)
+
+proto_library(
+    name = "executor_control_service_proto",
+    srcs = ["executor_control_service.proto"],
+    deps = [
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+python_proto_library(
+    name = "executor_control_service_py_proto",
+    legacy_create_init = False,
+    protos = [":executor_control_service_proto"],
+)
+
+python_grpclib_library(
+    name = "executor_control_service_py_grpc",
+    legacy_create_init = False,
+    protos = [":executor_control_service_proto"],
+)
+
+lumesof_py_library(
+    name = "workload_lifecycle_lib",
+    srcs = ["workload_lifecycle.py"],
+    std_deps = [
+        ":executor_control_service_py_proto",
+    ],
+)
+
+lumesof_py_library(
+    name = "executor_lib",
+    srcs = ["executor.py"],
+    std_deps = [
+        ":executor_types_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "executor_controller_lib",
+    srcs = ["controller.py"],
+    lumesof_deps = [
+        ":executor_lib",
+    ],
+)
+
+lumesof_py_library(
+    name = "executor_control_service_lib",
+    srcs = ["executor_control_service.py"],
+    lumesof_deps = [
+        ":executor_controller_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/base/python/sqldb:pylib",
+        # The reconcile snapshot and workload identity this service builds for
+        # whichever backend is configured. Backend-neutral and wheel-free.
+        ":workload_lifecycle_lib",
+        # Imported lazily at first use, and now only for the Kubernetes-specific
+        # error types the launch and destroy paths name in their except clauses.
+        # The module still has to be *present* for that import to resolve. The
+        # target carries no Kubernetes wheel requirement; the Deployment builder
+        # and the API adapter, which do, are linked by the Kubernetes controller
+        # instead.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_executor_lib",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        ":executor_control_service_py_proto",
+        ":executor_control_service_py_grpc",
+    ],
+)
+
+# The Kubernetes backend's PyPI requirement has to appear here, not only in the
+# kubernetes package's own lock. Listing a library in std_deps or lumesof_deps
+# links it into the binary and contributes nothing to this lock, so without this
+# entry the image builds, every test passes, and the container dies at startup on
+# ModuleNotFoundError: kubernetes -- nothing before deployment reads the lock.
+lumesof_req_lock(
+    name = "executor_control_requirements",
+    lockfile = "executor_control_requirements.lock",
+    requirements = [
+        ":executor_control_service_lib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_executor_controller_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "executor_control_site_packages",
+    lockfile = "executor_control_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "executor_control_server",
+    srcs = ["executor_control_server_main.py"],
+    # The local development backend is deliberately absent from `lumesof_deps`.
+    # It is not deployable, and linking it would pull the `docker` wheel into
+    # the deployed image through this binary's lock.
+    lumesof_deps = [
+        ":executor_control_service_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        ":executor_controller_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:client_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_executor_controller_lib",
+    ],
+    main = "executor_control_server_main.py",
+    pip_install = ":executor_control_site_packages",
+)
+
+lumesof_app_image(
+    name = "executor_control_server_app_image",
+    binary = ":executor_control_server",
+)
+
+lumesof_oci_image(
+    name = "executor_control_oci_image",
+    binary = ":executor_control_server",
+)
+
+lumesof_oci_image_publish(
+    name = "executor_control_oci_publish",
+    image = ":executor_control_oci_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-executor-executor_control_oci_image",
+)
+
+lumesof_py_test(
+    name = "executor_control_service_proto_test",
+    srcs = ["tests/executor_control_service_proto_test.py"],
+    main = "tests/executor_control_service_proto_test.py",
+    std_deps = [":executor_control_service_py_proto"],
+)
+
+lumesof_py_test(
+    name = "executor_control_server_main_test",
+    srcs = [
+        "executor_control_server_main.py",
+        "tests/executor_control_server_main_test.py",
+    ],
+    lumesof_deps = [
+        ":executor_control_service_lib",
+        ":executor_controller_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:client_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_executor_controller_lib",
+    ],
+    main = "tests/executor_control_server_main_test.py",
+    pip_install = ":executor_control_site_packages",
+)
+
+lumesof_py_test(
+    name = "executor_control_grpc_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/executor_control_grpc_test.py"],
+    lumesof_deps = [
+        ":executor_control_service_lib",
+        ":executor_controller_lib",
+        ":executor_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_executor_controller_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+    ],
+    main = "tests/executor_control_grpc_test.py",
+    pip_install = ":executor_control_site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        ":executor_control_service_py_proto",
+        ":executor_control_service_py_grpc",
+    ],
+    tags = [
+        "exclusive",
+    ],
+)
+
+lumesof_py_test(
+    name = "executor_core_tests",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/executor_core_tests.py"],
+    lumesof_deps = [
+        ":executor_control_service_lib",
+        ":executor_controller_lib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_executor_controller_lib",
+    ],
+    main = "tests/executor_core_tests.py",
+    pip_install = ":executor_control_site_packages",
+    std_deps = [
+        ":executor_types_py_pb2",
+        ":executor_control_service_py_proto",
+    ],
+    tags = ["exclusive"],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

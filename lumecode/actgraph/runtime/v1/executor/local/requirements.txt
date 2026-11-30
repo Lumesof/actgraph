@@ -1,0 +1,19 @@
+# The Docker SDK. It is deliberately NOT in
+# `//lumecode/actgraph/runtime/v1/executor:executor_control_requirements`: this
+# backend is a development harness and never ships in the deployed image.
+docker
+# grpclib for the sidecar startup health `Check`, and the protobuf runtime for
+# the generated executor and health messages. Listing a library in `lumesof_deps`
+# links it and contributes nothing to a lock, so these have to be named here or
+# every test dies at import with the build and every unit test still green.
+grpclib
+# Bounded to the major of the Bazel-provided protobuf runtime, for the reason
+# spelled out in `//lumecode/actgraph/runtime/v1/executor:requirements.txt`: a
+# major skew between the pip upb extension and the Bazel pure-Python runtime is
+# fatal at import.
+protobuf<7
+# `lumesof_logging`'s structured logger, which the executor uses for the orphan,
+# image-pull, and world-writable-fallback events.
+opentelemetry-api
+opentelemetry-exporter-otlp
+opentelemetry-sdk

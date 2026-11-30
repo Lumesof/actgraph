@@ -1,0 +1,25 @@
+# bazel/toolchains/BUILD.bazel
+
+load("//bazel/cc:lumesof_cc_toolchain_config.bzl", "lumesof_cc_toolchain")
+
+lumesof_cc_toolchain(
+    name = "lumesof_llvm_19_1_7_lubuntu_sysroot-2025-08-24_toolchain",
+    llvm_id = "llvm_19.1.7",
+    llvm_sha256 = "b99f6adb99fcc64b88bc57f76ceb7fbe3f14effb36ddad75dc218ee7cc03fc75",
+    sysroot_id = "lubuntu_sysroot-2025-08-24",
+    sysroot_sha256 = "e6ace2a6d22e8a8c02d387f96dd8d3f3853eb80431a48437d7c5fdd9c7baaed0",
+)
+
+toolchain(
+    name = "lumesof_llvm_toolchain_entry",
+    exec_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    toolchain = ":lumesof_llvm_19_1_7_lubuntu_sysroot-2025-08-24_toolchain",
+    toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+)

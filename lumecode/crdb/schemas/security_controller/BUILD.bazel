@@ -1,0 +1,115 @@
+load(
+    "//bazel/pkg:rules.bzl",
+    "lumesof_oci_image_publish",
+)
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+load(
+    "//bazel/sql:rules.bzl",
+    "sql_inmemory_db_oci_image",
+    "sql_migration_runner_oci_image",
+    "sqlalchemy_orm",
+)
+
+filegroup(
+    name = "migration_files",
+    srcs = glob(
+        [
+            "migrations/*.sql",
+            "migrations/atlas*.sum",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "mig_info_file",
+    srcs = ["migrations/mig_info.json"],
+    visibility = ["//visibility:public"],
+)
+
+sqlalchemy_orm(
+    name = "db_orm",
+    dialect = "postgres",
+    mig_info_file = ":mig_info_file",
+    migration_files = [":migration_files"],
+    visibility = ["//visibility:public"],
+)
+
+# Test fixture only. The deployed security database is a second database on the
+# in-cluster PostgreSQL StatefulSet that hosts the flow database, so this ships
+# no image: build_image is False and only the
+# :security_controller_inmemory_db_server binary is produced, which
+# security_controller_inmemory_db_orm_test drives.
+sql_inmemory_db_oci_image(
+    name = "security_controller_inmemory_db",
+    bind_target = "unix:///var/run/lumesof-security-controller-db",
+    build_image = False,
+    database = "security_controller",
+    dialect = "postgres",
+    mig_info_file = ":mig_info_file",
+    migration_files = [":migration_files"],
+    sql_port = 5432,
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "security_controller_inmemory_db_orm_test_requirements",
+    lockfile = "tests/security_controller_inmemory_db_orm_test_requirements.lock",
+    requirements = [
+        "//lumecode/base/python/sqldb:pylib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "security_controller_inmemory_db_orm_test_site_packages",
+    lockfile = "tests/security_controller_inmemory_db_orm_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "security_controller_inmemory_db_orm_test",
+    # Launches an in-memory database; the migration chain alone can take 200+ s.
+    timeout = "long",
+    srcs = ["tests/security_controller_inmemory_db_orm_test.py"],
+    data = [
+        ":migration_files",
+        ":security_controller_inmemory_db_server",
+        # The pinned PostgreSQL Atlas the migration runner image ships; the
+        # rollback test drives the runner's own `migrate apply` with it.
+        "//bazel/sql:sql_runtime_tools_postgres",
+    ],
+    lumesof_deps = [
+        "//lumecode/base/python/sqldb:pylib",
+    ],
+    main = "tests/security_controller_inmemory_db_orm_test.py",
+    pip_install = ":security_controller_inmemory_db_orm_test_site_packages",
+    std_deps = [
+        ":db_orm",
+        "@rules_python//python/runfiles",
+    ],
+    tags = ["exclusive"],
+)
+
+# One-shot image that applies the security schema's migrations to the
+# in-cluster PostgreSQL StatefulSet. Carries atlas and the migration
+# directory, no database engine.
+sql_migration_runner_oci_image(
+    name = "security_controller_migration_runner",
+    dialect = "postgres",
+    mig_info_file = ":mig_info_file",
+    migration_files = [":migration_files"],
+    url_env = "SECURITY_DATABASE_URL_BOOTSTRAP",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_oci_image_publish(
+    name = "security_controller_migration_runner_oci_publish",
+    image = ":security_controller_migration_runner_oci_image",
+)

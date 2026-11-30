@@ -1,0 +1,191 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1;
+
+import "lumecode/actgraph/runtime/v1/opnet/opnet_types.proto";
+
+message Port {
+  enum Direction {
+    DIRECTION_UNSPECIFIED = 0;
+    INGRESS = 1;
+    EGRESS = 2;
+    reserved 3;
+    reserved 4;
+    reserved "INGRESS_BRIDGE";
+    reserved "EGRESS_BRIDGE";
+    // Dataflow model §7.1: a CALL port makes durable calls on its call edge;
+    // a SERVICE port is the one entrypoint a call lands on. A call port is
+    // never also a topology-declared port.
+    CALL = 5;
+    SERVICE = 6;
+  }
+  string name = 1;
+  Direction direction = 2;
+  // The payload of the port; on a CALL or SERVICE port, the request.
+  OpNetPayloadType payload_type = 3;
+  // Dataflow model §7.1: the response of a CALL or SERVICE port. Unset on
+  // every other direction.
+  OpNetPayloadType response_payload_type = 4;
+}
+
+message OperatorInstancePolicy {
+  uint32 num_min_instances = 1;
+  uint32 num_max_instances = 2;
+}
+
+message Operator {
+  string name = 1;
+  string image_url = 2;
+  reserved 3;
+  reserved "is_entry_point";
+  repeated Port ports = 4;
+  OperatorInstancePolicy instance_policy = 5;
+  map<string, string> init_args = 6;
+  repeated ScatterPort scatter_ports = 7;
+  repeated GatherPort gather_ports = 8;
+  // Workload identity this operator runs as, as the canonical service principal
+  // `service:<name>@<uuid>-(workloads|cluster|connection).lumesof.dev`
+  // (identity design §3). Empty means "not annotated": the operator falls back
+  // to `Dag`'s annotation, and then to the cluster's default workload
+  // identity. An operator annotation overrides the graph annotation for that
+  // operator and nothing else (identity design §8 step 1).
+  string workload_identity = 9;
+  // Removed with thread heads: the state machine has no thread driver queue
+  // (substrate design, Implementation status).
+  reserved 10;
+  // Dataflow model §6.1: the names of the KV stores the operator's image
+  // declares (`lore.ports.kv`), sorted. Flow Server copies them into every
+  // node of the operator (`OpNetNodeCreateSpec.kv_stores`).
+  repeated string kv_stores = 11;
+}
+
+message OperatorPortIdentifier {
+  string operator = 1;
+  string port = 2;
+}
+
+message PortEndpoint {
+  string operator = 1;
+  string port = 2;
+}
+
+message SubportEndpoint {
+  string operator = 1;
+  string port = 2;
+  string subport = 3;
+}
+
+message EndpointRef {
+  oneof endpoint {
+    PortEndpoint port = 1;
+    SubportEndpoint subport = 2;
+  }
+}
+
+message ScatterSubport {
+  string name = 1;
+  OpNetPayloadType payload_type = 2;
+}
+
+message ScatterPort {
+  string name = 1;
+  repeated ScatterSubport egress_subports = 2;
+}
+
+message GatherSubport {
+  string name = 1;
+  OpNetPayloadType payload_type = 2;
+}
+
+message GatherPort {
+  string name = 1;
+  repeated GatherSubport ingress_subports = 2;
+}
+
+message ScatterGatherBinding {
+  OperatorPortIdentifier scatter_port = 1;
+  OperatorPortIdentifier gather_port = 2;
+}
+
+enum GraphType {
+  GRAPH_TYPE_UNSPECIFIED = 0;
+  SYNC = 1;
+  ASYNC = 2;
+}
+
+message Link {
+  enum LinkType {
+    LINK_TYPE_UNSPECIFIED = 0;
+    REGULAR = 1;
+    SYNC_INJECTOR = 2;   // entry-point link for synchronous graphs (was INJECTOR)
+    SYNC_RETRIEVER = 3;  // exit-point link for graphs (was DEADEND)
+    ASYNC_INJECTOR = 4;  // entry-point link for asynchronous graphs
+    GATHERER_SUBLINK = 5; // virtual gatherer sublink anchored to a gatherer root link
+    // Dataflow model §7.1: a call edge from CALL ports to one SERVICE port.
+    CALL = 6;
+    reserved "INJECTOR";
+    reserved "DEADEND";
+  }
+  // Dataflow model §2: the singular producer fields, replaced by
+  // `egress_endpoints`.
+  reserved 2, 3, 8;
+  reserved "egress_operator", "egress_port", "egress_endpoint";
+  string name = 1;
+  string ingress_operator = 4;
+  string ingress_port = 5;
+  OpNetPayloadType payload_type = 6;
+  LinkType link_type = 7;
+  EndpointRef ingress_endpoint = 9;
+  string parent_link = 10;
+  string link_group = 11;
+  string group_subport = 12;
+  // Dataflow model §2: the producers of the link, one entry per producer.
+  // Injector links have none. A subport producer is a `subport` endpoint.
+  repeated EndpointRef egress_endpoints = 13;
+}
+
+message LinkGroup {
+  enum GroupType {
+    GROUP_TYPE_UNSPECIFIED = 0;
+    SCATTERER = 1;
+    GATHERER = 2;
+  }
+
+  message Sublink {
+    string subport = 1;
+    string link_name = 2;
+  }
+
+  string name = 1;
+  GroupType group_type = 2;
+  OperatorPortIdentifier anchor_port = 3;
+  string root_link = 4;
+  repeated Sublink sublinks = 5;
+}
+
+message ScatterGatherLinkGroupBinding {
+  string scatterer_group = 1;
+  string gatherer_group = 2;
+}
+
+message Dag {
+  string name = 1;
+  repeated Operator operators = 2;
+  GraphType graph_type = 3;
+  repeated Link links = 4;
+  bool allow_loops = 5;
+  OperatorPortIdentifier dag_ingress = 6;  // required on all dags
+  OperatorPortIdentifier dag_egress = 7;   // required on SYNC dags, absent on ASYNC dags
+  repeated ScatterGatherBinding scatter_gather_bindings = 8;
+  repeated LinkGroup link_groups = 9;
+  repeated ScatterGatherLinkGroupBinding scatter_gather_group_bindings = 10;
+  // Default workload identity for every operator in this graph, as the
+  // canonical service principal
+  // `service:<name>@<uuid>-(workloads|cluster|connection).lumesof.dev`
+  // (identity design §3). Empty means "not annotated": operators with no
+  // annotation of their own run as the cluster's default workload identity,
+  // fixed when the cluster was created. Precedence is operator annotation,
+  // then this, then the cluster default (identity design §8 step 1).
+  string default_workload_identity = 11;
+}

@@ -1,0 +1,77 @@
+# The `standard` cluster shape (CLUSTER_SHAPES_DESIGN.md sections 4.6 and 5):
+# production, serious jobs. The substrate requests equal its limits with an
+# integer CPU, so it is Guaranteed and the static CPU Manager pins its cores
+# (section 6.5). Values are tunable data; see the design's section 14 before
+# moving them. Schema v1 (CLUSTER_SHAPE_SCHEMA_DESIGN.md section 4): every
+# string value is quoted, and every image is its standard provider symbol.
+apiVersion: "shapes.lumesof.dev/v1"
+kind: "ClusterShape"
+metadata:
+  name: "standard"
+  description: "production, serious jobs"
+spec:
+  controlPool:
+    machineType: "n2-highmem-16"
+    zones: 3
+    nodesPerZone: 1
+    kubelet:
+      cpuManagerPolicy: "static"
+  opnet:
+    quorum: "2/3"
+    # reconnectAttemptDeadline: about 3x the failover handshake p99 (163 ms,
+    # GKE stress run 2026-11-27; CLUSTER_SHAPES_DESIGN.md section 14).
+    # deliveryLease: provisional (same section).
+    timing:
+      reconnectAttemptDeadline: "500ms"
+      deliveryLease: "10s"
+  flowDb:
+    profile: "ha"
+    storage:
+      size: "100Gi"
+  operators:
+    autoProvisioning:
+      maxCpu: "8192"
+      maxMemory: "32Ti"
+    defaultResources:
+      requests: {cpu: "1", memory: "2Gi"}
+      limits: {cpu: "4", memory: "8Gi"}
+  components:
+    opnetSubstrate:
+      requests: {cpu: "12", memory: "48Gi"}
+      limits: {cpu: "12", memory: "48Gi"}
+    flowDb:
+      requests: {cpu: "500m", memory: "4Gi"}
+      limits: {cpu: "2", memory: "8Gi"}
+    flowServer:
+      requests: {cpu: "500m", memory: "1Gi"}
+      limits: {cpu: "2", memory: "2Gi"}
+    opnetManager:
+      requests: {cpu: "250m", memory: "512Mi"}
+      limits: {cpu: "1", memory: "1Gi"}
+    clusterApiGateway:
+      requests: {cpu: "1", memory: "2Gi"}
+      limits: {cpu: "2", memory: "4Gi"}
+    executorControl:
+      requests: {cpu: "250m", memory: "512Mi"}
+      limits: {cpu: "1", memory: "1Gi"}
+    configQuery:
+      requests: {cpu: "250m", memory: "512Mi"}
+      limits: {cpu: "1", memory: "1Gi"}
+    securityController:
+      requests: {cpu: "250m", memory: "512Mi"}
+      limits: {cpu: "1", memory: "1Gi"}
+  images:
+    flowServer: "$$LUMESOF_FLOW_SERVER"
+    executorControl: "$$LUMESOF_EXECUTOR_CONTROL"
+    opnetManager: "$$LUMESOF_OPNET_MANAGER"
+    opnetSubstrate: "$$LUMESOF_OPNET_SUBSTRATE"
+    braftOpnetSidecar: "$$LUMESOF_BRAFT_OPNET_SIDECAR"
+    configQuery: "$$LUMESOF_CONFIG_QUERY"
+    flowDb: "$$LUMESOF_FLOW_DB"
+    flowDbHa: "$$LUMESOF_FLOW_DB_HA"
+    flowDbMigration: "$$LUMESOF_FLOW_DB_MIGRATION"
+    securityDbMigration: "$$LUMESOF_SECURITY_DB_MIGRATION"
+    securityController: "$$LUMESOF_SECURITY_CONTROLLER"
+    clusterApiGateway: "$$LUMESOF_CLUSTER_API_GATEWAY"
+    fakeIdentityAuthority: "$$LUMESOF_FAKE_IDENTITY_AUTHORITY"
+    cloudNativePgOperator: "$$LUMESOF_CLOUDNATIVE_PG_OPERATOR"

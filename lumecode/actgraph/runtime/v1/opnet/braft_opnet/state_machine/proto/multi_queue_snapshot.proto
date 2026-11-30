@@ -1,0 +1,203 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine;
+
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/multi_queue_common.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/queue_common.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/queue_snapshot.proto";
+
+message MultiQueueQueueEntry {
+  MultiQueueQueueKey queue_key = 1;
+  QueueSnapshotState queue_snapshot_state = 2;
+  MultiQueueQueueKind queue_kind = 3;
+}
+
+message MultiQueueScattererEntry {
+  MultiQueueScattererKey scatterer_key = 1;
+  MultiQueueGathererKey gatherer_key = 2;
+  repeated MultiQueueScatterSubportBinding subport_bindings = 3;
+  int64 default_timeout_millis = 4;
+  // Accepted scatter master message IDs, rotated in two epochs. Snapshotted so scatter
+  // replay recognition survives restore.
+  repeated string current_epoch_scatter_receipts_sorted = 5;
+  repeated string previous_epoch_scatter_receipts_sorted = 6;
+  uint32 current_epoch_scatter_receipt_count = 7;
+}
+
+message MultiQueueGathererParentSubportSlot {
+  string subport_name = 1;
+  bool filled = 2;
+  QueueMessage message = 3;
+}
+
+message MultiQueueGathererParentTicketEntry {
+  string master_message_id = 1;
+  repeated string expected_subport_names_sorted = 2;
+  repeated MultiQueueGathererParentSubportSlot subport_slots_sorted = 3;
+  QueueMessage master_message_context = 4;
+  int64 expires_at_unix_micros = 5;
+}
+
+message MultiQueueGathererChildTicketEntry {
+  string child_token = 1;
+  string parent_message_id = 2;
+  string subport_name = 3;
+  int64 expires_at_unix_micros = 4;
+}
+
+// Terminal classification retained after a gatherer child ticket is erased.
+enum MultiQueueGathererChildOutcomeDisposition {
+  // Invalid or absent terminal classification.
+  MULTI_QUEUE_GATHERER_CHILD_OUTCOME_DISPOSITION_UNSPECIFIED = 0;
+  // The gatherer accepted the child's output into its parent slot.
+  MULTI_QUEUE_GATHERER_CHILD_OUTCOME_DISPOSITION_COMPLETED = 1;
+  // The gatherer abandoned the child when its execution ticket expired.
+  MULTI_QUEUE_GATHERER_CHILD_OUTCOME_DISPOSITION_EXPIRED = 2;
+}
+
+message MultiQueueGathererChildOutcomeEntry {
+  string child_token = 1;
+  string parent_message_id = 2;
+  string subport_name = 3;
+  MultiQueueGathererChildOutcomeDisposition disposition = 4;
+  string accepted_output_message_id = 5;
+}
+
+message MultiQueueGathererEntry {
+  MultiQueueGathererKey gatherer_key = 1;
+  repeated string subport_names_sorted = 2;
+  int64 default_timeout_millis = 3;
+  int64 pending_ack_max_duration_millis = 4;
+  repeated MultiQueueGathererParentTicketEntry parent_tickets_sorted = 5;
+  repeated MultiQueueGathererChildTicketEntry child_tickets_sorted = 6;
+  QueueSnapshotState gatherer_delivery_queue_snapshot_state = 7;
+  repeated MultiQueueGathererChildOutcomeEntry
+      current_epoch_child_outcomes_sorted = 8;
+  repeated MultiQueueGathererChildOutcomeEntry
+      previous_epoch_child_outcomes_sorted = 9;
+  uint32 current_epoch_child_outcome_count = 10;
+  uint64 child_outcome_completed_recorded_count = 11;
+  uint64 child_outcome_expired_recorded_count = 12;
+  uint64 child_outcome_completed_replay_hit_count = 13;
+  uint64 child_outcome_expired_late_reply_count = 14;
+  uint64 child_outcome_identity_conflict_count = 15;
+  uint64 child_outcome_unknown_token_count = 16;
+  uint64 child_outcome_rotation_count = 17;
+  uint64 child_outcome_eviction_count = 18;
+}
+
+// Promise state design §10: the one node of a root.
+message MultiQueuePromiseNodeRecord {
+  MultiQueuePromiseNodeState state = 1;
+  // Removed with expansion (Promise state design §10).
+  reserved 2 to 7;
+  MultiQueuePromiseOutcome outcome = 8;
+  bytes task_spec = 9;
+  uint32 delivery_epoch = 10;
+}
+
+// Promise state design §10: one root and its nodes.
+message MultiQueuePromiseRootEntry {
+  string root_id = 1;
+  uint32 record_version = 2;
+  bool lifetime_ref = 3;
+  bool cancelled = 4;
+  int64 created_unix_micros = 5;
+  optional int64 deadline_unix_micros = 6;
+  // Exactly one: a root is one node (Promise state design §4, §10).
+  repeated MultiQueuePromiseNodeRecord nodes = 7;
+  MultiQueuePromiseRootKind kind = 8;
+  // CALL and SERVICE only: the other root of the call.
+  string linked_namespace_id = 9;
+  string linked_root_id = 10;
+  // Empty on SERVICE.
+  string activation_id = 11;
+  // CALL only.
+  string call_link = 12;
+}
+
+// Promise state design §10: one call link of the allowed-links table.
+message MultiQueuePromiseCallLinkEntry {
+  string call_link = 1;
+  string service_port = 2;
+  repeated string producer_namespace_ids_sorted = 3;
+}
+
+// Promise state design §10: one namespace arena.
+message MultiQueuePromiseNamespaceEntry {
+  MultiQueuePromiseNamespaceKey namespace_key = 1;
+  repeated string node_ids_sorted = 2;
+  repeated string current_epoch_reclaimed_root_ids_sorted = 3;
+  repeated string previous_epoch_reclaimed_root_ids_sorted = 4;
+  uint32 current_epoch_reclaimed_root_count = 5;
+  string maintenance_cursor_root_id = 6;
+  repeated MultiQueuePromiseRootEntry roots_sorted_by_root_id = 7;
+  repeated MultiQueuePromiseCallLinkEntry call_links_sorted_by_name = 8;
+  // Promise state design §8: the callee activation ids of reclaimed SERVICE
+  // roots, in the same two epochs as the reclaimed root ids, so a late create
+  // from a reclaimed callee activation stays obsolete.
+  repeated string current_epoch_reclaimed_callee_activation_ids_sorted = 9;
+  repeated string previous_epoch_reclaimed_callee_activation_ids_sorted = 10;
+}
+
+// Multi-queue design §8 item 9: the connection-ID key of one job.
+message MultiQueueJobKeyEntry {
+  string job_id = 1;
+  bytes connection_id_key = 2;
+}
+
+// Multi-queue design §11.1: one hibernation fence pair (H, G).
+message MultiQueueFencePair {
+  string hibernation_id = 1;
+  uint64 generation = 2;
+}
+
+// Declared KV stores: one key of a KV.
+message MultiQueueKvEntryRecord {
+  string key = 1;
+  bytes value = 2;
+  uint64 version = 3;
+}
+
+// Declared KV stores: one KV, created by its first KV binding and kept, empty
+// or not, until its job is deleted.
+message MultiQueueKvStoreSnapshotEntry {
+  MultiQueuePromiseNamespaceKey namespace_key = 1;
+  string kv_name = 2;
+  repeated MultiQueueKvEntryRecord entries_sorted_by_key = 3;
+}
+
+message MultiQueueSnapshotState {
+  repeated string job_ids_sorted = 1;
+  repeated MultiQueueQueueEntry queues_sorted_by_job_id_and_queue_id = 2;
+  repeated MultiQueueConnectionBinding connections_sorted_by_connection_id = 3;
+  repeated MultiQueueNodeBinding nodes_sorted_by_node_id = 4;
+  int64 last_fenced_unix_micros = 5;
+  repeated MultiQueueScattererEntry scatterers_sorted_by_job_id_and_scatterer_id = 6;
+  repeated MultiQueueGathererEntry gatherers_sorted_by_job_id_and_gatherer_id = 7;
+  repeated MultiQueuePromiseNamespaceEntry
+      promise_namespaces_sorted_by_job_id_and_namespace_id = 8;
+  // Removed with thread heads (multi-queue design §8 item 7). Restore
+  // refuses an entry of it that holds a thread head or a thread driver, and
+  // ignores an empty one.
+  reserved 9;
+  // Multi-queue design §8 item 8 and §11.1, written by the wrapper: the
+  // mutation fence when one is set, and the last cleared pair if any. Each is
+  // absent when there is none.
+  MultiQueueFencePair fence = 10;
+  MultiQueueFencePair last_cleared_fence = 11;
+  // Multi-queue design §8 item 9: one key entry per job.
+  repeated MultiQueueJobKeyEntry job_keys_sorted_by_job_id = 12;
+  // Declared KV stores: the highest version ever written, the Raft log index
+  // of the last KV write (0 when none). Every stored version is at most this
+  // (validated on restore); a later KV write must be above it. Only KV writes
+  // move it, so other entries leave the snapshot unchanged. It is also at most
+  // the log index of the snapshot: an invariant of every snapshot this state
+  // machine writes, assumed and not validated on restore, which does not
+  // receive the snapshot's index.
+  uint64 kv_version_high_water = 13;
+  // Declared KV stores, sorted by job id, namespace id, then KV name.
+  repeated MultiQueueKvStoreSnapshotEntry
+      kv_stores_sorted_by_job_id_namespace_id_and_kv_name = 14;
+}

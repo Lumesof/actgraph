@@ -1,0 +1,5 @@
+# Test-only PyPI requirements of the front end's tests, named only on their locks.
+#
+# `httpx`: the SDK `Client` is handed an `httpx.AsyncClient` on an
+# `httpx.MockTransport`, which plays the cluster API's invoke route.
+httpx

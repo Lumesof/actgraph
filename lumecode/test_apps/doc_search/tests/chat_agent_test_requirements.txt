@@ -1,0 +1,5 @@
+# Test-only PyPI requirements of `chat_agent_test`, named only on its lock.
+#
+# `httpx`: the test hands google-genai an `httpx.AsyncClient` on an
+# `httpx.MockTransport`, which answers the Vertex AI generateContent requests.
+httpx

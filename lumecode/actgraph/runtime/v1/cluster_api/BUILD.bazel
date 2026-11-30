@@ -1,0 +1,695 @@
+load("//bazel/pkg:rules.bzl", "lumesof_oci_image", "lumesof_oci_image_publish")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+# cluster-api, the managed cluster API gateway
+# (lumecode/actgraph/MANAGED_CLUSTER_API_BOUNDARY_DESIGN.md §8, §9, §15).
+
+package(default_visibility = [
+    "//lumecode/actgraph:__subpackages__",
+    # `cluster-api-oci-push-sdk` pushes `cluster_api_oci_image` to the SDK registry.
+    "//lumecode/sdk_artifacts:__pkg__",
+    # The ActGraph SDK's tests run against this gateway (`//lumesof:actgraph_sdk_*_test`).
+    "//lumesof:__pkg__",
+    # The smoke apps' tests run against it too (`//lumecode/test_apps/smoke_test:smoke_*_cluster_api_test`).
+    "//lumecode/test_apps/smoke_test:__pkg__",
+])
+
+# The integration suites the SDK's and lumectl's tests reuse as fixtures, listed as sources
+# there as `jobs_integration_test` lists Flow Server's.
+exports_files(
+    [
+        "tests/test_capability_routes.py",
+        "tests/test_jobs_integration.py",
+        "tests/test_sync_integration.py",
+    ],
+    visibility = [
+        # `//lumecode/actgraph/lumectl:jobs_cluster_api_test` drives lumectl's
+        # jobs commands through this gateway on the same fixtures.
+        "//lumecode/actgraph/lumectl:__pkg__",
+        # `//lumecode/test_apps/smoke_test:smoke_*_cluster_api_test` drive the smoke
+        # apps, the demo and the reliability workload through it.
+        "//lumecode/test_apps/smoke_test:__pkg__",
+        "//lumesof:__pkg__",
+    ],
+)
+
+lumesof_py_library(
+    name = "config",
+    srcs = ["config.py"],
+)
+
+lumesof_py_library(
+    name = "errors",
+    srcs = ["errors.py"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "deadlines",
+    srcs = ["deadlines.py"],
+)
+
+lumesof_py_library(
+    name = "idempotency",
+    srcs = ["idempotency.py"],
+)
+
+lumesof_py_library(
+    name = "sdk_version",
+    srcs = ["sdk_version.py"],
+    lumesof_deps = [":errors"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "request_context",
+    srcs = ["request_context.py"],
+    lumesof_deps = [
+        ":errors",
+        "//lumecode/base/python/logging:pylib",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+# The origin listener's per-source-IP rate limit (design §9 "Origin limits").
+lumesof_py_library(
+    name = "rate_limit",
+    srcs = ["rate_limit.py"],
+    lumesof_deps = [
+        ":errors",
+        ":request_context",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "flow_adapter",
+    srcs = ["flow_adapter.py"],
+    lumesof_deps = [
+        ":errors",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        # `flow_server_pb2` imports `opnet_types_pb2`.
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# App id -> active job resolution for the data-plane routes, cached (design §9).
+lumesof_py_library(
+    name = "app_resolver",
+    srcs = ["app_resolver.py"],
+    lumesof_deps = [
+        ":deadlines",
+        ":errors",
+        ":flow_adapter",
+        "//lumecode/base/python/logging:pylib",
+    ],
+)
+
+lumesof_py_library(
+    name = "inject_adapter",
+    srcs = ["inject_adapter.py"],
+    lumesof_deps = [
+        ":app_resolver",
+        ":deadlines",
+        ":errors",
+        ":idempotency",
+        "//lumecode/base/python/logging:pylib",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# The sync invocation sessions: one relocated `OpNetSubstrateSyncClient` per
+# running synchronous job (design §11).
+lumesof_py_library(
+    name = "sync_adapter",
+    srcs = ["sync_adapter.py"],
+    lumesof_deps = [
+        ":deadlines",
+        ":errors",
+        ":flow_adapter",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# The reusable cluster capability on the protected routes (design §10.2): the
+# CTS client, key cache and cached verifier on a `lumesof` cluster.
+lumesof_py_library(
+    name = "capability_gate",
+    srcs = ["capability_gate.py"],
+    lumesof_deps = [
+        ":errors",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:key_cache",
+        "//lumecode/iam/capability_token_service/api:verifier",
+        "//lumecode/iam/job_capability_tokens:contract",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+# `GET /v1/podhealth`'s Kubernetes API reader (design §9). It uses httpx, which
+# the CTS client already brings into the production lock.
+lumesof_py_library(
+    name = "pod_health",
+    srcs = ["pod_health.py"],
+    lumesof_deps = [
+        ":errors",
+        "//lumecode/base/python/logging:pylib",
+    ],
+    requirements = ["pod_health_requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "jobs_routes",
+    srcs = ["jobs_routes.py"],
+    lumesof_deps = [
+        ":app_resolver",
+        ":capability_gate",
+        ":deadlines",
+        ":errors",
+        ":flow_adapter",
+        ":idempotency",
+        ":inject_adapter",
+        ":sync_adapter",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        # `flow_server_pb2` imports `opnet_types_pb2`.
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "app",
+    srcs = ["app.py"],
+    lumesof_deps = [
+        ":app_resolver",
+        ":capability_gate",
+        ":pod_health",
+        "//lumecode/iam/job_capability_tokens:contract",
+        ":config",
+        ":deadlines",
+        ":errors",
+        ":flow_adapter",
+        ":inject_adapter",
+        ":jobs_routes",
+        ":rate_limit",
+        ":request_context",
+        ":sdk_version",
+        ":sync_adapter",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+    ],
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+    ],
+)
+
+# The public origin listener's TLS material, hot-reloaded context and watcher
+# (design §7). Standard library only: no PyPI requirement of its own.
+lumesof_py_library(
+    name = "origin_tls",
+    srcs = ["origin_tls.py"],
+    lumesof_deps = ["//lumecode/base/python/logging:pylib"],
+)
+
+lumesof_py_library(
+    name = "cluster_api_main_lib",
+    srcs = ["cluster_api_main.py"],
+    lumesof_deps = [
+        ":app",
+        ":capability_gate",
+        ":config",
+        ":errors",
+        ":origin_tls",
+        ":request_context",
+        ":sdk_version",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:cors",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/iam/common:token_env",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+# The production lock. Every library the binary imports at run time is listed;
+# a runtime import missing from the lock is a container that dies at startup.
+_CLUSTER_API_LOCK_REQUIREMENTS = [
+    "requirements.txt",
+    ":app",
+    ":app_resolver",
+    ":capability_gate",
+    ":cluster_api_main_lib",
+    ":config",
+    ":errors",
+    ":flow_adapter",
+    ":inject_adapter",
+    ":jobs_routes",
+    ":origin_tls",
+    ":pod_health",
+    ":request_context",
+    ":sdk_version",
+    ":sync_adapter",
+    "//lumecode/base/python/logging:pylib",
+    "//lumecode/base/python/net:cors",
+    "//lumecode/base/python/net:pylib",
+    # The reusable cluster capability's key path (`:capability_gate`): httpx
+    # and cryptography at run time.
+    "//lumecode/iam/capability_token_service/api:client",
+    "//lumecode/iam/capability_token_service/api:contract",
+    "//lumecode/iam/capability_token_service/api:key_cache",
+    "//lumecode/iam/capability_token_service/api:verifier",
+    "//lumecode/iam/job_capability_tokens:contract",
+    "//lumecode/iam/job_capability_tokens:verifier",
+    "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+    "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+]
+
+lumesof_req_lock(
+    name = "cluster_api_requirements",
+    lockfile = "cluster_api_requirements.lock",
+    requirements = _CLUSTER_API_LOCK_REQUIREMENTS,
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "cluster_api_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "cluster_api_main",
+    srcs = ["cluster_api_main.py"],
+    lumesof_deps = [":cluster_api_main_lib"],
+    main = "cluster_api_main.py",
+    pip_install = ":site_packages",
+)
+
+# The image the `cluster-api` cluster component runs (`ClusterApiGatewayComponent`
+# in //lumecode/actgraph/cluster:components.py; release image key `cluster_api`).
+lumesof_oci_image(
+    name = "cluster_api_oci_image",
+    binary = ":cluster_api_main",
+)
+
+# The dev-registry push a `--build` deploy runs (`BAZEL_PUBLISH_TARGETS` in
+# //lumecode/actgraph/cluster:deploy_orchestration.py).
+lumesof_oci_image_publish(
+    name = "cluster_api_oci_publish",
+    image = ":cluster_api_oci_image",
+    repository_name = "lumecode-lumeflow-runtime-v1-cluster_api-cluster_api_oci_image",
+)
+
+# `app_test`'s lock: the production closure plus httpx, which drives the gateway
+# over its UDS, and the OpenTelemetry SDK, which records its spans.
+lumesof_req_lock(
+    name = "cluster_api_test_requirements",
+    lockfile = "cluster_api_test_requirements.lock",
+    requirements = _CLUSTER_API_LOCK_REQUIREMENTS + ["test_requirements.txt"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "test_site_packages",
+    lockfile = "cluster_api_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# `cluster_api_main_test`'s own lock: the production closure plus httpx, which
+# drives the served configuration over its UDS. It records no spans.
+lumesof_req_lock(
+    name = "cluster_api_main_test_requirements",
+    lockfile = "cluster_api_main_test_requirements.lock",
+    requirements = _CLUSTER_API_LOCK_REQUIREMENTS + [
+        "main_test_requirements.txt",
+        # PyYAML: the test renders local and GKE clusters, and an `ha` render
+        # parses the vendored CloudNativePG manifest.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_requirements.txt",
+        # The shape loader's (PyYAML, jsonschema): `cluster_manifest_builder_lib`
+        # depends on `:cluster_shape`, which imports jsonschema when loaded.
+        "//lumecode/actgraph/cluster:cluster_shape_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "main_test_site_packages",
+    lockfile = "cluster_api_main_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_library(
+    name = "cluster_api_test_harness",
+    srcs = ["tests/cluster_api_test_harness.py"],
+    lumesof_deps = [
+        ":app",
+        ":cluster_api_main_lib",
+        ":config",
+        "//lumecode/base/python/net:pylib",
+    ],
+    requirements = ["test_requirements.txt"],
+)
+
+lumesof_py_test(
+    name = "app_test",
+    srcs = ["tests/test_app.py"],
+    lumesof_deps = [
+        ":app",
+        ":cluster_api_test_harness",
+        ":errors",
+        ":request_context",
+    ],
+    main = "tests/test_app.py",
+    pip_install = ":test_site_packages",
+)
+
+lumesof_py_test(
+    name = "cluster_api_main_test",
+    srcs = ["tests/test_cluster_api_main.py"],
+    lumesof_deps = [
+        ":app",
+        ":cluster_api_main_lib",
+        ":rate_limit",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/iam/common:token_env_fixture",
+        # The argv the `cluster-api` cluster component renders, parsed here.
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+    ],
+    main = "tests/test_cluster_api_main.py",
+    pip_install = ":main_test_site_packages",
+)
+
+# The origin listener end to end: real uvicorn serving TLS over UDS, real
+# client-certificate verification, test CAs generated in the test.
+lumesof_py_test(
+    name = "origin_tls_test",
+    srcs = ["tests/test_origin_tls.py"],
+    lumesof_deps = [
+        ":app",
+        ":cluster_api_main_lib",
+        ":origin_tls",
+        ":request_context",
+    ],
+    main = "tests/test_origin_tls.py",
+    pip_install = ":origin_tls_test_site_packages",
+)
+
+# `origin_tls_test`'s own lock: the production closure plus httpx, the client,
+# and `cryptography`, which generates the test CAs. Neither reaches the binary.
+lumesof_req_lock(
+    name = "origin_tls_test_requirements",
+    lockfile = "origin_tls_test_requirements.lock",
+    requirements = _CLUSTER_API_LOCK_REQUIREMENTS + ["origin_tls_test_requirements.txt"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "origin_tls_test_site_packages",
+    lockfile = "origin_tls_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The reusable cluster capability, `/v1/podhealth` and CORS end to end (design
+# §9, §10.2): real uvicorn on a UDS; on `lumesof` its own CTS client, key cache
+# and verifier over the Security Controller's test JWKS server; real tokens; a
+# real grpclib lifecycle server and a Kubernetes API stand-in, each on a UDS.
+lumesof_py_test(
+    name = "capability_routes_test",
+    srcs = ["tests/test_capability_routes.py"],
+    lumesof_deps = [
+        ":app",
+        ":cluster_api_test_harness",
+        ":errors",
+        ":pod_health",
+        "//lumecode/iam/common:token_env_fixture",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/actgraph/security_controller:capability_jwks_test_server",
+    ],
+    main = "tests/test_capability_routes.py",
+    pip_install = ":capability_routes_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+)
+
+# `capability_routes_test`'s own lock: the production closure plus httpx, the
+# client. The minter and the JWKS server need only `cryptography`, which the
+# closure already holds.
+lumesof_req_lock(
+    name = "capability_routes_test_requirements",
+    lockfile = "capability_routes_test_requirements.lock",
+    requirements = _CLUSTER_API_LOCK_REQUIREMENTS + [
+        "test_requirements.txt",
+        "//lumecode/iam/job_capability_tokens:minter",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "capability_routes_test_site_packages",
+    lockfile = "capability_routes_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# The idempotency-key derivation, pinned against a fixed vector. Standard
+# library only, so no lock.
+# Pinned-call error mapping on the real resolver; no Flow Server. Shares app_test's
+# site packages (the gateway's FastAPI stack, which errors.py imports).
+lumesof_py_test(
+    name = "app_resolver_pinned_test",
+    srcs = ["tests/test_app_resolver_pinned.py"],
+    lumesof_deps = [
+        ":app_resolver",
+        ":errors",
+    ],
+    main = "tests/test_app_resolver_pinned.py",
+    pip_install = ":test_site_packages",
+)
+
+lumesof_py_test(
+    name = "idempotency_test",
+    srcs = ["tests/test_idempotency.py"],
+    lumesof_deps = [":idempotency"],
+    main = "tests/test_idempotency.py",
+)
+
+lumesof_py_test(
+    name = "flow_adapter_test",
+    srcs = ["tests/test_flow_adapter.py"],
+    lumesof_deps = [
+        ":app",
+        ":cluster_api_test_harness",
+        ":errors",
+        ":flow_adapter",
+        ":jobs_routes",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+    ],
+    main = "tests/test_flow_adapter.py",
+    pip_install = ":test_site_packages",
+)
+
+# The job routes against a real Flow Server and a real Security Controller,
+# and the inject route against that Flow Server and a real OpNet Manager.
+# Flow Server's own test fixtures are its test sources, not a library, so they
+# are listed as sources here as `job_admission_integration_test` lists them:
+# `FlowServerCreateFlowJobTests` (the flow schema's in-memory PostgreSQL, the
+# real OpNet manager and executor control services) and
+# `_StatefulOpNetManagerClient` (running nodes, so a start reaches readiness).
+lumesof_py_test(
+    name = "jobs_integration_test",
+    # Two in-memory PostgreSQL instances: the flow schema's for the module,
+    # and the security schema's for each test method. Several tests wait out
+    # the 20-30 s bounds their gates make deterministic: 827 s under a full
+    # CPU load, too close to `long`'s 900 s.
+    timeout = "eternal",
+    srcs = [
+        "tests/test_jobs_integration.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/flow_server_test.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/operator_launch_integration_test.py",
+    ],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":app",
+        ":cluster_api_test_harness",
+        ":deadlines",
+        ":idempotency",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_client",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_harness_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/security_controller:job_artifact_fetch_lib",
+    ],
+    main = "tests/test_jobs_integration.py",
+    pip_install = ":jobs_integration_test_site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "@rules_python//python/runfiles",
+    ],
+    # Like `job_admission_integration_test`: it stands up a whole Flow Server
+    # and Security Controller.
+    tags = ["exclusive"],
+)
+
+# The test lock: the gateway's closure plus what Flow Server and the Security
+# Controller harness need at run time. Every library the harness reaches with
+# PyPI requirements is named, as `job_admission_integration_test_requirements`
+# names them; `lumesof_deps` alone contributes nothing to a lock.
+lumesof_req_lock(
+    name = "jobs_integration_test_requirements",
+    lockfile = "jobs_integration_test_requirements.lock",
+    requirements = _CLUSTER_API_LOCK_REQUIREMENTS + [
+        "test_requirements.txt",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_client",
+        "//lumecode/actgraph/security_controller:workload_lib",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        "//lumecode/iam/service_identity_manager/api:fake",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "jobs_integration_test_site_packages",
+    lockfile = "jobs_integration_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# Sync invoke end to end, in CI without Docker or minikube. A real
+# `StandaloneGraphTestDriver` run of the synchronous even-odd graph: the flow
+# schema's in-memory PostgreSQL, a real Flow Server, a real braft substrate
+# (`braft_substrate_main`), a real sidecar per operator (`sidecar_main`), and
+# the two real operator classes connected in this process to the sidecar
+# sockets the executor rendered (`InProcessOperatorDockerApi`: only the
+# container is replaced). The gateway is the binary's own app under uvicorn on
+# a UDS, dialing that Flow Server and a real Config Query server; its sessions
+# are real `OpNetSubstrateSyncClient`s. It also carries the two-consumer hazard
+# regression (design §4, §19): the reason the gateway runs one replica.
+lumesof_py_test(
+    name = "sync_integration_test",
+    # The flow schema's in-memory PostgreSQL, and a full substrate per test.
+    # Sixteen full graph-driver scenarios, several of them waiting out the 15-30 s
+    # bounds their gates make deterministic: past `long`'s 900 s on a loaded runner.
+    timeout = "eternal",
+    srcs = ["tests/test_sync_integration.py"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        ":app",
+        ":cluster_api_test_harness",
+        ":config",
+        ":errors",
+        ":idempotency",
+        ":jobs_routes",
+        ":sync_adapter",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_verifier_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:operator",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/test_utils:in_process_operator_docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    main = "tests/test_sync_integration.py",
+    pip_install = ":sync_integration_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+    # A whole Flow Server, substrate and sidecars per test, like
+    # `flow_job_lifecycle_test`. About 21 minutes in CI: `dedicated_runner`
+    # gives it heavy shard 5 to itself, so the shard that draws it no longer
+    # lags the others (tools/ci/bazel_ci_shards.sh).
+    tags = [
+        "dedicated_runner",
+        "exclusive",
+    ],
+)
+
+# The test lock: the gateway's closure plus what Flow Server, the graph driver
+# and Config Query need at run time. `lumesof_deps` alone contributes nothing
+# to a lock, so each library with PyPI requirements is named.
+lumesof_req_lock(
+    name = "sync_integration_test_requirements",
+    lockfile = "sync_integration_test_requirements.lock",
+    requirements = _CLUSTER_API_LOCK_REQUIREMENTS + [
+        "test_requirements.txt",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "sync_integration_test_site_packages",
+    lockfile = "sync_integration_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "**/*.md",
+            "**/*.lock",
+        ],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

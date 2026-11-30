@@ -1,0 +1,308 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1.executor.control;
+
+import "google/protobuf/timestamp.proto";
+
+// Control-plane API for executor lifecycle management.
+service ExecutorControlService {
+  // Create allocates a stable executor handle (UUID) and persists metadata.
+  // Create touches no substrate: no cluster object, no container, and no
+  // subprocess. Launch is what starts the workload.
+  rpc Create(CreateRequest) returns (CreateResponse);
+
+  // Launch renders the typed operator workload on the executor backend and
+  // starts it.
+  rpc Launch(LaunchRequest) returns (LaunchResponse);
+
+  // GetStatus provides read-only introspection into executor and job state.
+  // It has no side effects and is safe for polling.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+
+  // Destroy terminates the executor, cleans up runtime state, and removes
+  // executor metadata from CRDB.
+  rpc Destroy(DestroyRequest) returns (DestroyResponse);
+}
+
+enum ExecutorType {
+  UNKNOWN_EXECUTOR = 0;
+  reserved 1;
+  LOCAL_EXECUTOR = 3;
+  KUBERNETES_EXECUTOR = 4;
+}
+
+// Reconciliation state of an executor's backing cluster resource. It is what
+// makes restart recovery decidable: the pre-create write alone cannot separate
+// "the create never landed" from "the object was deleted after it existed".
+enum ReconcileState {
+  // No reconciliation has been attempted. This is the proto3 default and the
+  // state a Create that was never launched carries. It is a normal, launchable
+  // state, not an error and not an unset-field bug.
+  RECONCILE_UNKNOWN = 0;
+  // The intended resource identity is durable, but nothing is known to exist.
+  // Written before the create call.
+  RECONCILE_INTENDED = 1;
+  // A create, or a read that matched the intended spec hash, confirmed the
+  // resource exists.
+  RECONCILE_OBSERVED = 2;
+  // Destroy has begun. Written before the delete call so that metadata
+  // outliving a deletion timeout resumes the Destroy rather than being
+  // misread as a launch failure.
+  RECONCILE_DESTROYING = 3;
+}
+
+message CreateRequest {
+  string executor_name = 1;
+  string job_id = 2;
+  map<string, string> params = 3;
+  OperatorRuntimeIdentity runtime_identity = 4;
+}
+
+message CreateResponse {
+  string executor_id = 1;
+  string executor_name = 2;
+  string job_id = 3;
+}
+
+// Added to describe the result of the Launch operation,
+// distinct from the executor's runtime status.
+enum LaunchStatus {
+  LAUNCH_STATUS_UNKNOWN = 0;
+  LAUNCH_STATUS_RUNNING = 1;
+  LAUNCH_STATUS_FAILED = 2;
+  LAUNCH_STATUS_PENDING = 3;
+}
+
+// Resource requests and limits for one container. Values use Kubernetes
+// quantity syntax, for example "500m" CPU and "1Gi" memory. Operator resources
+// are required; there is no implicit default.
+message ContainerResources {
+  string cpu_request = 1;
+  string memory_request = 2;
+  string cpu_limit = 3;
+  string memory_limit = 4;
+}
+
+// One container of the operator workload: its image, the argv appended to the
+// image's own ENTRYPOINT, and its environment. Resources are not here: they
+// describe what a kubelet reserves rather than what the container is, so they
+// live in KubernetesPlacement with the rest of the placement inputs.
+message WorkloadContainerSpec {
+  string image = 1;
+  repeated string argv = 2;
+  map<string, string> env = 3;
+}
+
+// Node toleration applied to the operator Pod, as an equal-match on a tainted
+// node label.
+message SchedulingToleration {
+  string key = 1;
+  string value = 2;
+  string effect = 3;
+}
+
+// The node selector, toleration, and job label that the workload's affinity
+// rules are expressed against.
+message WorkloadSchedulingIdentity {
+  map<string, string> node_selector = 1;
+  SchedulingToleration toleration = 2;
+  string job_label_key = 3;
+  string job_label_value = 4;
+}
+
+// OpNet endpoints the workload's containers speak to. Every value is a target
+// in "tcp://<host>:<port>" or "unix:///<path>" form.
+message OpNetTargets {
+  // Where the sidecar binds its OpNet listener, and therefore where the
+  // operator container connects. On this backend it is the UDS on the shared
+  // memory-backed volume.
+  string sidecar_bind_target = 1;
+  string opnet_controller_target = 2;
+  string node_control_target = 3;
+  string data_plane_target = 4;
+}
+
+// Everything about a workload that describes a scheduler, a kubelet, or a
+// sandbox, rather than the operator being run.
+//
+// It is one submessage rather than three siblings of the operator spec so that
+// a backend which is not Kubernetes ignores it in a single decision. Were these
+// flat, a field added here later would silently become one more thing such a
+// backend was expected to know to ignore, and the two backends would drift by
+// accretion rather than by decision. Nesting also makes the split legible at
+// the proto: which half of the workload describes the operator, and which half
+// describes where Kubernetes puts it.
+//
+// Nesting changes nothing about these fields' authority on the Kubernetes
+// backend: operator resources remain required, and the placement itself is
+// required, so a workload that omits it is rejected rather than rendered with
+// defaults.
+message KubernetesPlacement {
+  // Requests and limits for the operator container. Required; there is no
+  // implicit default.
+  ContainerResources operator_resources = 1;
+  // Requests and limits for the sidecar container. Cluster-controlled rather
+  // than a per-job input; left unset, the backend applies its documented
+  // defaults rather than the caller restating them.
+  ContainerResources sidecar_resources = 2;
+  // Runtime class requested for the Pod: "gvisor" on GKE, empty on Minikube.
+  string runtime_class = 3;
+  WorkloadSchedulingIdentity scheduling_identity = 4;
+  // Where the Lumesof service identity the operator resolved to places this
+  // Pod: its namespace, its ServiceAccount, and the hash that labels the Pod.
+  //
+  // All three are inputs Flow Server obtains from the Security Controller before
+  // Launch, and all three are part of the intended spec, so they are hashed like
+  // everything else: the same job and executor launched under a different
+  // identity is a different workload and a 409 against it fails immutably.
+  //
+  // They are all-or-none. A workload that sets some of them and not others is
+  // rejected, because a partial placement is a caller that resolved an identity
+  // and then dropped half the answer, and rendering it would put the Pod in one
+  // identity's namespace under another's ServiceAccount. A workload that sets
+  // none of them is still accepted while the Flow Server side is built, and the
+  // backend renders it into its configured operator namespace under the default
+  // operator ServiceAccount with no identity label.
+  string identity_namespace = 5;
+  string identity_service_account_name = 6;
+  string identity_hash = 7;
+  // Provider placement: whether the Pod carries the required identity
+  // anti-affinity (operator execution design §8.2, cluster shapes design §6.3)
+  // -- no node shared with an operator Pod whose identity label differs from
+  // `identity_hash`. Flow Server copies it from the cluster configuration key the
+  // deploy renders per provider: on for GKE and kubeconfig, off for the local
+  // simulation. A bool rather than a rendered term so the term itself has one
+  // author, the backend.
+  bool require_identity_anti_affinity = 8;
+}
+
+// Typed workload spec, so that Executor Control renders the runtime object
+// rather than inferring it.
+//
+// The name carries no orchestrator: fields 1 through 6 are backend-neutral, and
+// a backend that ignores `kubernetes_placement` wholesale still has everything
+// it needs to run the operator.
+message OperatorWorkload {
+  // Operator image and argv, plus its environment.
+  WorkloadContainerSpec operator_container = 1;
+  // Sidecar image and argv, plus its environment. The sidecar image is
+  // digest-pinned and cluster-controlled, never a per-job input.
+  WorkloadContainerSpec sidecar_container = 2;
+  // Immutable operator identity: operator name, instance id, logging app id.
+  OperatorRuntimeIdentity runtime_identity = 3;
+  string job_id = 4;
+  string executor_id = 5;
+  OpNetTargets opnet_targets = 6;
+  // Scheduler, kubelet, and sandbox inputs. Required by the Kubernetes backend
+  // and ignorable in full by any other.
+  KubernetesPlacement kubernetes_placement = 7;
+  // Kubernetes execution design §10.6, §14.4: the node's OpNet bind token,
+  // delivered to the sidecar alone; never in either container's environment.
+  // A secret: never logged or persisted.
+  string node_bind_token = 8;
+}
+
+message LaunchRequest {
+  string executor_id = 1;
+  // The launch payload, in the singular. There is one payload shape, so there
+  // is no oneof and nothing to discriminate: the CAS-backed arm is deleted
+  // along with the only executor that ever read it.
+  //
+  // The one property the oneof was introduced to buy is kept by the same
+  // mechanism it used. Message-field presence is tracked, so an unset workload
+  // is distinguishable from an empty one and is rejected with INVALID_ARGUMENT
+  // rather than launching an empty Pod.
+  OperatorWorkload workload = 2;
+}
+
+message LaunchResponse {
+  string job_id = 1;
+  LaunchStatus status = 2;
+}
+
+enum RuntimeStatus {
+  RUNTIME_STATUS_UNKNOWN = 0;
+  RUNTIME_STATUS_RUNNING = 1;
+  RUNTIME_STATUS_EXITED = 2;
+  RUNTIME_STATUS_FAILED = 3;
+  RUNTIME_STATUS_TERMINATED = 4;
+  RUNTIME_STATUS_PENDING = 5;
+}
+
+message GetStatusRequest {
+  string executor_id = 1;
+}
+
+message GetStatusResponse {
+  // Backend-neutral detail about a containerized operator workload. It is
+  // named for the concepts rather than for one orchestrator so that a future
+  // backend populates the same fields and readers keep one code path. A
+  // backend that runs no container leaves it unset.
+  message WorkloadStatusDetail {
+    // Details of the most recent container termination.
+    message TerminationDetail {
+      int32 exit_code = 1;
+      string reason = 2;
+      int32 signal = 3;
+      google.protobuf.Timestamp finished_at = 4;
+    }
+
+    int32 operator_restart_count = 1;
+    int32 sidecar_restart_count = 2;
+    // Coarse workload lifecycle phase, and the reason behind it.
+    string workload_phase = 3;
+    string workload_reason = 4;
+    // Why the workload is not yet placed, for the pending case.
+    string scheduling_reason = 5;
+    TerminationDetail last_termination = 6;
+  }
+
+  ExecutorType executor_type = 1;
+  string job_id = 2;
+  int64 process_group_id = 3;
+  RuntimeStatus status = 4;
+  string message = 5;
+  WorkloadStatusDetail workload_detail = 6;
+}
+
+enum DestroyStatus {
+  DESTROY_STATUS_UNKNOWN = 0;
+  DESTROY_STATUS_SUCCESS = 1;
+  DESTROY_STATUS_FAILED = 2;
+}
+
+message DestroyRequest {
+  string executor_id = 1;
+}
+
+message DestroyResponse {
+  DestroyStatus status = 1;
+}
+
+// Reference to the cluster object backing a Kubernetes executor. The object
+// name is deterministic and length-truncated, so the full ids stay in labels
+// and in this metadata.
+message KubernetesResourceRef {
+  string namespace = 1;
+  string deployment_name = 2;
+}
+
+message ExecutorMetadata {
+  string executor_id = 1;
+  string executor_name = 2;
+  ExecutorType executor_type = 3;
+  ReconcileState reconcile_state = 4;
+  string job_id = 5;
+  OperatorRuntimeIdentity runtime_identity = 9;
+  KubernetesResourceRef kubernetes_resource = 10;
+  // Hex SHA-256 of the canonically serialized intended spec, mirrored onto the
+  // cluster object as an annotation. Name equality alone is not identity.
+  string canonical_spec_hash = 11;
+}
+
+message OperatorRuntimeIdentity {
+  string operator_name = 1;
+  string instance_id = 2;
+  string logging_app_id = 3;
+}

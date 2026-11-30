@@ -1,0 +1,56 @@
+@startuml
+skinparam componentStyle rectangle
+
+title Log path: one JSON record per line, on the container's own stream
+
+node "Control namespace\n(cluster.control_namespace)" as CtrlNs {
+  component "flow-server\nexecutor-control\nopnet-server\nconfig-query-server" as PySvc
+  component "opnet-substrate-replica0..N" as Substrate
+}
+
+node "Operator namespace\n(<control-namespace>-operators)" as OpNs {
+  component "operator container\n(Operator.runMain)" as OpCtr
+  component "opnet-sidecar container" as Sidecar
+}
+
+component "container stdout\nPython JsonLogFormatter" as Stdout
+component "container stderr\nC++ JsonStderrLogSink" as Stderr
+
+PySvc --> Stdout
+OpCtr --> Stdout
+Substrate --> Stderr
+Sidecar --> Stderr
+
+node "GKE" as Gke {
+  component "node log agent\n(SYSTEM_COMPONENTS + WORKLOADS)" as Agent
+  database "Cloud Logging\nk8s_container entries" as CloudLogging
+}
+
+component "kubectl logs <pod> -c <container>\n(live Pods only)" as Kubectl
+
+Stdout --> Agent
+Stderr --> Agent
+Agent --> CloudLogging
+
+Stdout --> Kubectl
+Stderr --> Kubectl
+
+note bottom of Kubectl
+  The only surface on a local
+  Minikube cluster: there is no
+  log agent there.
+end note
+
+note bottom of CloudLogging
+  The only surface once the Pod is
+  gone. Operator Pods are deleted at
+  job teardown; kubelet retains
+  nothing for them.
+end note
+
+note top of Stdout
+  There is no in-cluster OTEL
+  collector and no OTLP export on
+  the cluster path.
+end note
+@enduml

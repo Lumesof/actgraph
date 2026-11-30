@@ -1,0 +1,176 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine;
+
+enum MultiQueueConnectionType {
+  MULTI_QUEUE_CONNECTION_TYPE_UNSPECIFIED = 0;
+  PRODUCER = 1;
+  CONSUMER = 2;
+  SCATTERER = 3;
+  // Declared KV stores: the handle of one declared KV of the node's Promise
+  // namespace. Its target is `kv_name`; it carries no queue.
+  KV = 4;
+}
+
+message MultiQueueQueueKey {
+  string job_id = 1;
+  string queue_id = 2;
+}
+
+message MultiQueueConnectionBinding {
+  string connection_id = 1;
+  MultiQueueQueueKey queue_key = 2;
+  MultiQueueConnectionType connection_type = 3;
+  string node_id = 4;
+  string gatherer_subport_ref = 5;
+  MultiQueueScattererKey scatterer_key = 6;
+  // Multi-queue design §6.4 and §8: a consumer's maxConcurrency, from
+  // AddConsumer. 0 on every other connection type.
+  int32 max_concurrency = 7;
+  // Declared KV stores: the KV a KV binding names. Set on KV only.
+  string kv_name = 8;
+}
+
+message MultiQueueNodeBinding {
+  string node_id = 1;
+  string job_id = 2;
+}
+
+message MultiQueueQueueStats {
+  uint64 ready_count = 1;
+  uint64 pending_count = 2;
+  uint64 total_tracked_count = 3;
+  // Messages dropped because their deadline passed.
+  uint64 expired_drop_count = 4;
+  // Messages dropped because they reached the delivery attempt cap.
+  uint64 attempt_cap_drop_count = 5;
+}
+
+enum MultiQueueQueueKind {
+  MULTI_QUEUE_QUEUE_KIND_UNSPECIFIED = 0;
+  DETERMINISTIC = 1;
+}
+
+message MultiQueueScattererKey {
+  string job_id = 1;
+  string scatterer_id = 2;
+}
+
+message MultiQueueGathererKey {
+  string job_id = 1;
+  string gatherer_id = 2;
+}
+
+message MultiQueueScatterSubportBinding {
+  string subport_name = 1;
+  string child_link_ref = 2;
+}
+
+enum MultiQueueScatterGatherValidationCode {
+  MULTI_QUEUE_SCATTER_GATHER_VALIDATION_CODE_UNSPECIFIED = 0;
+  MULTI_QUEUE_SCATTER_GATHER_VALIDATION_CODE_SUBPORT_MISMATCH = 1;
+  MULTI_QUEUE_SCATTER_GATHER_VALIDATION_CODE_SCATTERER_OR_GATHERER_BINDING_MISSING = 2;
+  MULTI_QUEUE_SCATTER_GATHER_VALIDATION_CODE_INVALID_GATHERER_CHILD_TICKET = 3;
+}
+
+// Promise state design §3: the namespace key.
+message MultiQueuePromiseNamespaceKey {
+  string job_id = 1;
+  string namespace_id = 2;
+}
+
+// Promise state design §5 and §9: limits the leader copies into the entry.
+message MultiQueuePromiseLimits {
+  uint64 max_live_roots_per_namespace = 1;
+  // Removed with expansion (Promise state design §5).
+  reserved 2, 3, 4, 8;
+  uint64 max_inline_outcome_bytes = 5;
+  uint64 max_outstanding_tasks_per_namespace = 6;
+  uint32 maintenance_budget_per_tick = 7;
+  // CALL roots in the arena that are not terminal; CreateCall checks it
+  // (Promise state design §9).
+  uint64 max_outstanding_calls_per_namespace = 9;
+}
+
+// Declared KV stores: limits the leader copies into each KV write from the
+// state machine flags braft_opnet_state_machine_kv_*. 0 means the state machine's hard ceiling for that limit.
+message MultiQueueKvLimits {
+  uint64 max_value_bytes = 1;
+  uint64 max_keys_per_store = 2;
+  uint64 max_key_bytes = 3;
+}
+
+// Promise state design §4: the state of a root's one node.
+enum MultiQueuePromiseNodeState {
+  // Removed with expansion (Promise state design §5).
+  reserved 2;
+  MULTI_QUEUE_PROMISE_NODE_STATE_UNSPECIFIED = 0;
+  MULTI_QUEUE_PROMISE_NODE_STATE_PENDING = 1;
+  MULTI_QUEUE_PROMISE_NODE_STATE_FULFILLED_VALUE = 3;
+  MULTI_QUEUE_PROMISE_NODE_STATE_FULFILLED_ERROR = 4;
+  MULTI_QUEUE_PROMISE_NODE_STATE_CANCELLED = 5;
+}
+
+// Promise state design §4: an outcome the client already stored.
+message MultiQueuePromiseBlobRef {
+  string key = 1;
+  uint64 size = 2;
+  bytes checksum = 3;
+}
+
+// Promise state design §4 and §5: the kind of a root.
+enum MultiQueuePromiseRootKind {
+  PROMISE_ROOT_KIND_UNSPECIFIED = 0;
+  // Created by CreatePromise.
+  CREATE = 1;
+  // The caller root of a call.
+  CALL = 2;
+  // The callee root of a call.
+  SERVICE = 3;
+}
+
+// Promise state design §5; dataflow model §7.4: why a Promise failed.
+enum MultiQueuePromiseErrorKind {
+  PROMISE_ERROR_KIND_UNSPECIFIED = 0;
+  // User code failed the Promise, or a service handler raised.
+  APPLICATION = 1;
+  // A task or call delivery passed its deadline or attempt cap.
+  DROPPED = 2;
+  // The root or its caller was cancelled.
+  CANCELLED = 3;
+  // The deadlock detector aborted a starved call.
+  DEADLOCK = 4;
+}
+
+// Promise state design §5: the outcome of a node.
+message MultiQueuePromiseOutcome {
+  oneof body {
+    bytes inline_bytes = 1;
+    MultiQueuePromiseBlobRef blob_ref = 2;
+  }
+  reserved 3;
+  reserved "dropped";
+  // Set on an error only.
+  MultiQueuePromiseErrorKind error_kind = 4;
+  // The exception type name; with any kind, since a re-raised
+  // PromiseFailedError keeps kind, type name, and message (Promise state
+  // design §10).
+  string error_type = 5;
+  string error_message = 6;
+}
+
+// Promise state design §6: the queue message payload of a task delivery.
+message MultiQueuePromiseTaskDelivery {
+  string root_id = 1;
+  uint32 index = 2;
+  bytes task_spec = 3;
+  // Removed with expansion (Promise state design §5).
+  reserved 4;
+}
+
+// Promise state design §6: the queue message payload of a call delivery.
+message MultiQueuePromiseCallDelivery {
+  string callee_root_id = 1;
+  bytes request = 2;
+}

@@ -1,0 +1,255 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+lumesof_py_library(
+    name = "contract",
+    srcs = ["contract.py"],
+    lumesof_deps = ["//lumecode/iam/common:token_contract"],
+)
+
+# An organization's `default-wp` principal: Cluster Manager registers it with
+# SIM and lumectl requests it from CTS, so both import this one function.
+# Standard library plus two pure targets; no requirements.
+lumesof_py_library(
+    name = "default_workload",
+    srcs = ["default_workload.py"],
+    lumesof_deps = [
+        ":contract",
+        "//lumecode/iam/service_identity_manager/core:enums",
+    ],
+)
+
+lumesof_py_library(
+    name = "delegation",
+    srcs = ["delegation.py"],
+    lumesof_deps = [
+        ":contract",
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "minter",
+    srcs = ["minter.py"],
+    lumesof_deps = [
+        ":contract",
+        ":delegation",
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "bootstrap",
+    srcs = ["bootstrap.py"],
+    lumesof_deps = [
+        ":contract",
+        ":delegation",
+        ":minter",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+# The one reader and writer of the trust-anchor PEM format (tokens design §7).
+lumesof_py_library(
+    name = "anchors",
+    srcs = ["anchors.py"],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "verifier",
+    srcs = ["verifier.py"],
+    lumesof_deps = [
+        ":contract",
+        ":delegation",
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "caller_authenticator",
+    srcs = ["caller_authenticator.py"],
+    lumesof_deps = [
+        ":contract",
+        ":verifier",
+    ],
+    requirements = ["requirements.txt"],
+)
+
+# Separate from the core targets on purpose, as in `//lumecode/iam/user_tokens`:
+# every consumer of this package may import `:verifier` or
+# `:caller_authenticator`, and only a server should acquire FastAPI. Servers
+# depend on this target; FastAPI is its requirement and no other target's.
+lumesof_py_library(
+    name = "fastapi_adapter",
+    srcs = ["fastapi_adapter.py"],
+    lumesof_deps = [
+        ":caller_authenticator",
+        ":contract",
+        "//lumecode/iam/http_token_transport:basic_token",
+    ],
+    requirements = ["fastapi_requirements.txt"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "service_identity_tokens_requirements.lock",
+    tags = ["manual"],
+)
+
+# The adapter's own closure plus `tests/requirements.txt` (httpx, which
+# `TestClient` imports), so FastAPI never enters the core lock above.
+lumesof_req_lock(
+    name = "fastapi_requirements",
+    lockfile = "fastapi_requirements.lock",
+    requirements = [
+        ":bootstrap",
+        ":fastapi_adapter",
+        "tests/requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "fastapi_site_packages",
+    lockfile = "fastapi_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "anchors_test",
+    srcs = ["tests/test_anchors.py"],
+    lumesof_deps = [":anchors"],
+    main = "tests/test_anchors.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "bootstrap_test",
+    srcs = ["tests/test_bootstrap.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":bootstrap",
+        ":contract",
+        ":delegation",
+        ":verifier",
+    ],
+    main = "tests/test_bootstrap.py",
+    pip_install = ":site_packages",
+)
+
+# OIDC design §16.4: the certified claims and the certificate profile, issued,
+# minted and verified end to end through the real library.
+lumesof_py_test(
+    name = "certified_claims_test",
+    srcs = ["tests/test_certified_claims.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":caller_authenticator",
+        ":contract",
+        ":delegation",
+        ":minter",
+        ":verifier",
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+    ],
+    main = "tests/test_certified_claims.py",
+    pip_install = ":site_packages",
+)
+
+# OIDC design §16.4: the identity-UUID subject and its gated transition, minted
+# and verified end to end through the real library and bootstrap sequence.
+lumesof_py_test(
+    name = "uuid_subject_test",
+    srcs = ["tests/test_uuid_subject.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":bootstrap",
+        ":contract",
+        ":delegation",
+        ":minter",
+        ":verifier",
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+    ],
+    main = "tests/test_uuid_subject.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "caller_authenticator_test",
+    srcs = ["tests/test_caller_authenticator.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":anchors",
+        ":bootstrap",
+        ":caller_authenticator",
+        ":contract",
+        ":verifier",
+    ],
+    main = "tests/test_caller_authenticator.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "contract_test",
+    srcs = ["tests/test_contract.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":contract",
+        "//lumecode/iam/common:token_contract",
+    ],
+    main = "tests/test_contract.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "delegation_test",
+    srcs = ["tests/test_delegation.py"],
+    lumesof_deps = [
+        ":contract",
+        ":delegation",
+    ],
+    main = "tests/test_delegation.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "fastapi_adapter_test",
+    srcs = ["tests/test_fastapi_adapter.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":bootstrap",
+        ":caller_authenticator",
+        ":contract",
+        ":fastapi_adapter",
+    ],
+    main = "tests/test_fastapi_adapter.py",
+    pip_install = ":fastapi_site_packages",
+)
+
+lumesof_py_test(
+    name = "minter_test",
+    srcs = ["tests/test_minter.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":contract",
+        ":delegation",
+        ":minter",
+    ],
+    main = "tests/test_minter.py",
+    pip_install = ":site_packages",
+)

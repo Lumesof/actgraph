@@ -1,0 +1,4 @@
+# Test-only: the tests drive the gateway with httpx over its UDS and record
+# its spans with the OpenTelemetry SDK. Neither reaches the binary.
+httpx
+opentelemetry-sdk

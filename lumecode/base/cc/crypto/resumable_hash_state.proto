@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+// Serialized state of a resumable hash, exchanged between processes and
+// languages. See crypto_library_design.md, "Resumable Hash".
+//
+// Quarantine: only provider implementations under openssl/ depend on this
+// schema. The interfaces in interfaces/hash/ speak bytes and never import it.
+//
+// Canonical encoding: writers emit fields in ascending tag order and no
+// unknown fields. Readers must not rely on byte equality between encoders.
+package lumesof.crypto.v1;
+
+// Hash scheme a serialized state belongs to.
+enum HashScheme {
+  // Unset. A state carrying this value is rejected.
+  HASH_SCHEME_UNSPECIFIED = 0;
+  // SHA-256 (FIPS 180-4).
+  HASH_SCHEME_SHA256 = 1;
+}
+
+// Intermediate state of a Merkle-Damgard hash (the SHA-2 family).
+message MerkleDamgardState {
+  // Chaining value after the last full block. Each 32-bit word is big-endian;
+  // SHA-256 carries eight words, 32 bytes.
+  bytes chaining_value = 1;
+  // Bytes absorbed so far, including pending_block_bytes.
+  uint64 total_input_bytes = 2;
+  // Input absorbed but not yet compressed. Always shorter than the scheme's
+  // block size, and total_input_bytes % block size equals its length.
+  bytes pending_block_bytes = 3;
+}
+
+// Serialized state of a resumable hash.
+message ResumableHashState {
+  // Scheme the state belongs to.
+  HashScheme hash_scheme = 1;
+  // Scheme-family state. A scheme of a new construction adds a member here.
+  oneof state {
+    MerkleDamgardState merkle_damgard = 2;
+  }
+}

@@ -1,0 +1,16 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+alias(
+    name = "coro_gtest_helpers",
+    actual = "@folly//folly/coro:gtest_helpers",
+)
+
+cc_library(
+    name = "async_test_helpers",
+    hdrs = ["AsyncTestHelpers.h"],
+    deps = [
+        ":coro_gtest_helpers",
+    ],
+)

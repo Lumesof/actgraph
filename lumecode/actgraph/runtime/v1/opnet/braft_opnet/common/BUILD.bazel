@@ -1,0 +1,29 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# The log fingerprint of a connection ID or node bind token (substrate design
+# §16), below both the state machine and the substrate so both log the same
+# value.
+cc_library(
+    name = "secret_fingerprint",
+    srcs = ["secret_fingerprint.cc"],
+    hdrs = ["secret_fingerprint.h"],
+    deps = [
+        "//third_party/openssl:crypto",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_test(
+    name = "secret_fingerprint_test",
+    srcs = ["tests/secret_fingerprint_test.cc"],
+    # OpenSSL needs libm when nothing else in the test links it.
+    linkopts = ["-lm"],
+    deps = [
+        ":secret_fingerprint",
+        "@googletest//:gtest_main",
+    ],
+)

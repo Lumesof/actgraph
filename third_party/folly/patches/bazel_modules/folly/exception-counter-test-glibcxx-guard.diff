@@ -1,0 +1,17 @@
+--- folly/debugging/exception_tracer/test/ExceptionCounterTest.cpp
++++ folly/debugging/exception_tracer/test/ExceptionCounterTest.cpp
+@@ -23,7 +23,7 @@
+ #include <folly/debugging/exception_tracer/ExceptionCounterLib.h>
+ #include <folly/portability/GTest.h>
+ 
+-#if FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF
++#if FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF && defined(__GLIBCXX__)
+ 
+ struct MyException {};
+ 
+@@ -135,4 +135,4 @@
+   }
+ }
+ 
+-#endif // FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF
++#endif // FOLLY_HAVE_ELF && FOLLY_HAVE_DWARF && defined(__GLIBCXX__)

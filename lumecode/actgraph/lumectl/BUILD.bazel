@@ -1,0 +1,1153 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+genrule(
+    name = "_version_py",
+    srcs = [],
+    outs = ["core/version.py"],
+    cmd = """
+rev=$$(grep -m1 STABLE_RELEASE_VERSION bazel-out/stable-status.txt 2>/dev/null | awk '{print $$2}' || true)
+[ -z "$${rev:-}" ] && rev=$$(grep -m1 STABLE_BUILD_SCM_REVISION bazel-out/stable-status.txt 2>/dev/null | awk '{print $$2}' || true)
+[ -z "$${rev:-}" ] && rev="dev"
+printf 'VERSION = "%s"\n' "$$rev" > "$@"
+""",
+    stamp = 1,
+)
+
+# The stamped `VERSION`, which `:lumectl_lib` prints for `--version` and puts in
+# the `User-Agent` it hands `:lumectl_auth_lib`. Only `:lumectl_lib` may depend
+# on it: it changes with every commit, so anything linking it re-runs its tests.
+lumesof_py_library(
+    name = "lumectl_version_lib",
+    srcs = [":_version_py"],
+)
+
+# The error and response model every command returns through. Its own library
+# because `:lumectl_auth_lib` returns `CommandResponse` and raises `LumeCliError`
+# too, and `:lumectl_lib` depends on `:lumectl_auth_lib`: kept in
+# `:lumectl_lib`, the two would form a cycle. Standard library only.
+lumesof_py_library(
+    name = "lumectl_core_types_lib",
+    srcs = [
+        "core/errors.py",
+        "core/printable.py",
+        "core/types.py",
+    ],
+)
+
+# The gcloud-style spinner line, shared by `clusters/operation_progress.py` and
+# the connections commands' wait for IAM. Its own library because
+# `:lumectl_connections_lib` uses it and `:lumectl_lib` depends on that.
+# Standard library only.
+lumesof_py_library(
+    name = "lumectl_spinner_lib",
+    srcs = ["core/spinner.py"],
+)
+
+# The product environment: the dev domain (`--dev-domain`,
+# `$LUMESOF_DEV_DOMAIN`) and the service hosts derived from it. Its own library
+# because both `:lumectl_auth_lib` and `:lumectl_lib` read it and the second
+# depends on the first. Standard library only.
+lumesof_py_library(
+    name = "lumectl_environments_lib",
+    srcs = ["core/environments.py"],
+    lumesof_deps = [":lumectl_core_types_lib"],
+)
+
+# `lumectl auth`: the `mode=cli` browser sign-in and the stored session, and the
+# caller token sources that need no PyPI package (the session exchange, an
+# access token file, the external-account exchange). Standard library only at
+# import -- no PyPI and no lock -- so the Auth API Server's end-to-end test links
+# it without touching that test's lock.
+# `UserTokenSource.async_getUserToken` imports `httpx` when called; its callers
+# bring it (`:lumectl_lib`'s `requirements.txt`, and each test's lock).
+lumesof_py_library(
+    name = "lumectl_auth_lib",
+    srcs = [
+        "auth/caller_token_source.py",
+        "auth/external_account.py",
+        "auth/login.py",
+        "auth/loopback.py",
+        "auth/pkce.py",
+        "auth/private_access_tls.py",
+        "auth/session_store.py",
+        "auth/user_agent.py",
+        "auth/user_token_source.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_core_types_lib",
+        ":lumectl_environments_lib",
+        # The session is the signed-in account's row of `tab_accounts` in
+        # lumectl's local state database. Standard library only, like this
+        # target.
+        "//lumecode/actgraph/local_state",
+    ],
+)
+
+# Workload sign-in: the workload identity key source, which mints with
+# `cryptography` through the service-token minter, the choice of caller token
+# source per account kind, `auth login --cred-file`, and the `auth` parsers that
+# wire it. Its own library so `:lumectl_auth_lib` stays standard library only;
+# `cryptography` is already in every lock that links `:lumectl_lib` or
+# `:lumectl_connections_lib`.
+lumesof_py_library(
+    name = "lumectl_workload_auth_lib",
+    srcs = [
+        "auth/caller_tokens.py",
+        "auth/parsers.py",
+        "auth/workload_key.py",
+        "auth/workload_login.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_environments_lib",
+        "//lumecode/iam/service_identity_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:delegation",
+        "//lumecode/iam/service_identity_tokens:minter",
+        "//lumecode/actgraph/local_state",
+    ],
+)
+
+# What every lumectl command group on a Lumesof HTTP service shares: the
+# client base (origin derivation, the https and Unix-socket transports, the one
+# caller-token retry, the status table) with the active account's caller token
+# source (`:lumectl_workload_auth_lib` chooses it per account kind), and the
+# commands' signed-in gate, prompt, rendering and atomic file write. No lock of
+# its own: its one PyPI package, `cryptography` for a workload key, comes
+# through the service-token minter; `NetTarget`
+# (`//lumecode/base/python/net:pylib`) is already in `:lumectl_lib`'s closure.
+lumesof_py_library(
+    name = "lumectl_service_lib",
+    srcs = [
+        "services/client.py",
+        "services/commands.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_environments_lib",
+        ":lumectl_workload_auth_lib",
+        "//lumecode/base/python/net:pylib",
+    ],
+)
+
+# `lumectl connections`: its commands and parsers, and the client for
+# Connection Gateway's Cloud Connection routes, on `:lumectl_service_lib`
+# (the caller token from the active account's source). No lock of its own:
+# its one PyPI package, `cryptography` for a workload key, comes through the
+# service-token minter. `gateway:setup_code` is the gateway's setup-code
+# grammar, which `validate` checks a code with before any request; lumectl
+# depends on nothing else of Connection Gateway. That target is standard
+# library only and adds nothing to `gateway_requirements.lock`
+# (`connection_gateway/gateway/BUILD.bazel`), so it needs no requirements here
+# either.
+lumesof_py_library(
+    name = "lumectl_connections_lib",
+    srcs = [
+        "connections/client.py",
+        "connections/commands.py",
+        "connections/parsers.py",
+        "connections/setup.py",
+        "connections/setup_code.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_environments_lib",
+        ":lumectl_service_lib",
+        ":lumectl_spinner_lib",
+        # `identityTokenUrlFor` (connections/parsers.py).
+        ":lumectl_workload_auth_lib",
+        "//lumecode/actgraph/connection_gateway/gateway:setup_code",
+    ],
+)
+
+# `lumectl iam`: workload identities and their keys at sim-api, federation
+# grants at oidc-api, over the shared service client's transport. Its own library
+# so oidc-api's lumectl test links it without `:lumectl_lib`'s closure. Its one
+# PyPI package, `cryptography` for `keys create`, comes through the
+# service-token libraries and is imported only by that command.
+lumesof_py_library(
+    name = "lumectl_iam_lib",
+    srcs = [
+        "iam/client.py",
+        "iam/commands.py",
+        "iam/parsers.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_environments_lib",
+        # The shared service client's transport (`iam/client.py`).
+        ":lumectl_service_lib",
+        ":lumectl_workload_auth_lib",
+        # `keys create`'s proof-of-possession CSR.
+        "//lumecode/iam/service_identity_tokens:bootstrap",
+    ],
+)
+
+# The client for LORe's management and OCI `/v2` routes (`### Registries`,
+# `### Operators`), on `:lumectl_service_lib`'s transports. Standard library
+# only: no PyPI and no lock of its own. The `lumectl` binary installs
+# `//lumecode/actgraph/cluster:cluster_site_packages`, which has no httpx, so
+# LORe's httpx `blob_uploader` is not a dependency; its upload semantics are
+# mirrored instead (`lore/client.py`). `lore/names.py` is the local check on
+# every registry name, operator name, tag and digest the `registries` and
+# `operators` commands are given.
+lumesof_py_library(
+    name = "lumectl_lore_lib",
+    srcs = [
+        "lore/client.py",
+        "lore/names.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_service_lib",
+    ],
+)
+
+# `lumectl registries`: its commands and parsers, on `:lumectl_lore_lib` and,
+# for `create`'s connection, `:lumectl_connections_lib`'s client. Standard
+# library only: no PyPI and no lock of its own.
+lumesof_py_library(
+    name = "lumectl_registries_lib",
+    srcs = [
+        "registries/commands.py",
+        "registries/parsers.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_connections_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_environments_lib",
+        ":lumectl_lore_lib",
+        ":lumectl_service_lib",
+    ],
+)
+
+# `lumectl operators`: its commands and parsers, on `:lumectl_lore_lib`. An
+# image layout goes up through LORe's own blob uploader, which imports httpx;
+# no lock of its own: the `lumectl` binary's lock already pins httpx
+# (`:lumectl_lib`'s `requirements.txt`), and the uploader declares it too.
+lumesof_py_library(
+    name = "lumectl_operators_lib",
+    srcs = [
+        "operators/commands.py",
+        "operators/image_pull.py",
+        "operators/image_push.py",
+        "operators/parsers.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_environments_lib",
+        ":lumectl_lore_lib",
+        ":lumectl_service_lib",
+        # `NetTarget.parseTarget`, for a `unix:///` LORe origin in tests.
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/lumesof/lore/v1/client:blob_uploader",
+    ],
+)
+
+lumesof_py_library(
+    name = "lumectl_lib",
+    srcs = [
+        "clusters/commands.py",
+        "clusters/direct_clusters.py",
+        "clusters/kubeconfig_warning.py",
+        "clusters/local.py",
+        "clusters/operation_progress.py",
+        "clusters/parsers.py",
+        "clusters/pull_connections.py",
+        "clusters/status.py",
+        "core/cli_root.py",
+        "core/cluster_api_client.py",
+        "core/cluster_manager_client.py",
+        "core/cluster_resolution.py",
+        "core/command_runner.py",
+        "core/gateway_tunnel.py",
+        "core/google_access_token.py",
+        "core/output.py",
+        "core/profiles.py",
+        "core/user_agent.py",
+        "core/verbosity.py",
+        "io/k8s_ops.py",
+        "jobs/artifacts.py",
+        "jobs/cancel.py",
+        "jobs/capability_token.py",
+        "jobs/cluster_capability.py",
+        "jobs/delete.py",
+        "jobs/job_reference.py",
+        "jobs/list.py",
+        "jobs/logs.py",
+        "jobs/parsers.py",
+        "jobs/pull.py",
+        "jobs/push.py",
+        "jobs/shared.py",
+        "jobs/start.py",
+        "jobs/status.py",
+        "jobs/submit.py",
+        "jobs/submit_steps.py",
+        "jobs/wait.py",
+        "lumectl_main.py",
+        "requests/submit_sync.py",
+    ],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_connections_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_environments_lib",
+        # `jobs list-artifacts`, `describe-artifact`, `untag` and
+        # `delete-version`: LORe's job management routes through `LoreClient`.
+        ":lumectl_lore_lib",
+        ":lumectl_operators_lib",
+        ":lumectl_registries_lib",
+        # `core/cluster_manager_client.py` reuses the shared service client's transport.
+        ":lumectl_service_lib",
+        ":lumectl_spinner_lib",
+        ":lumectl_iam_lib",
+        ":lumectl_version_lib",
+        ":lumectl_workload_auth_lib",
+        # `parseTarget`, for a `unix:///` cluster API URL.
+        "//lumecode/base/python/net:pylib",
+        # lumectl's local state database: `clusters list` and `delete` read and
+        # remove its records, `--cluster` resolves against them, and `clusters
+        # create` and `redeploy` map its errors to exit codes.
+        "//lumecode/actgraph/local_state",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+        # The submit path hashes the DAG it is about to send and reads a
+        # `fake` cluster's fixed capability token from this machine's
+        # `lumectl` state.
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+        # A `lumesof` cluster's token is minted at the Capability Token
+        # Service (`jobs/capability_token.py`): CTS's own client, the
+        # submission hash, Flow Server's identity resolution, and the
+        # organization's `default-wp` principal Cluster Manager registers.
+        # The reusable cluster capability every command sends a `lumesof`
+        # cluster is minted through the same client (`jobs/cluster_capability.py`).
+        "//lumecode/iam/capability_token_service/api:client",
+        "//lumecode/iam/capability_token_service/api:contract",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/service_identity_tokens:default_workload",
+        "//lumecode/actgraph/runtime/v1/flow_server:identity_resolution",
+        # The ActGraph SDK's `Client`: how every `jobs` command and `requests
+        # submit-sync --async-mode` reach a cluster, through its cluster API
+        # (managed cluster API boundary design §14). lumectl dials no Flow
+        # Server, Config Query or substrate target.
+        "//lumesof:actgraph_lib",
+        # `jobs push`: LORe's job artifact client, and the job cap it pre-checks.
+        "//lumecode/lumesof/lore/v1/client:job_artifact_client",
+        "//lumecode/lumesof/lore/v1/core:job_artifacts",
+    ],
+    # `httpx`, for the SDK client over a Unix socket (`core/cluster_api_client.py`).
+    requirements = ["requirements.txt"],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+    ],
+)
+
+lumesof_py_binary(
+    name = "lumectl",
+    srcs = ["lumectl_main.py"],
+    lumesof_deps = [":lumectl_lib"],
+    main = "lumectl_main.py",
+    pip_install = ":lumectl_site_packages",
+)
+
+# The binary's own lock: `lumectl_lib`'s closure (the SDK's `httpx` among it)
+# and the cluster library's GCP clients, which `lumectl clusters` imports and
+# `lumectl_lib` reaches without a `requirements` edge. `lumesof_deps` alone
+# contributes nothing to a lock.
+lumesof_req_lock(
+    name = "lumectl_requirements",
+    lockfile = "lumectl_requirements.lock",
+    requirements = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/cluster:requirements.txt",
+        "//lumecode/actgraph/cluster:protobuf_bound_requirements.txt",
+        # `jobs push`'s LORe client, which carries its own `requirements.txt`
+        # (`httpx`, already pinned here). The library, not the file: the file is
+        # not visible outside its package.
+        "//lumecode/lumesof/lore/v1/client:job_artifact_client",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "lumectl_site_packages",
+    lockfile = "lumectl_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "cli_parser_test",
+    srcs = ["tests/cli_parser_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/cli_parser_test.py",
+)
+
+# `lumectl jobs push`'s command line through `runCli`, with no servers: its
+# flags, the LORe URL's precedence, and that it takes no cluster selection.
+lumesof_py_test(
+    name = "jobs_push_parser_test",
+    srcs = ["tests/jobs_push_parser_test.py"],
+    lumesof_deps = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/jobs_push_parser_test.py",
+)
+
+lumesof_pip_install(
+    name = "jobs_push_lore_test_site_packages",
+    lockfile = "tests/jobs_push_lore_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# `--external-token` at each caller-token site, from real argv through the real
+# parser: Cluster Manager's access, the connections io, the launch mint and the
+# reusable cluster capability each exchange once as the workload. A loopback
+# endpoint answers `/token`; the real exchange is oidc_api's lumectl test.
+lumesof_py_test(
+    name = "external_token_sites_test",
+    srcs = ["tests/external_token_sites_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/external_token_sites_test.py",
+)
+
+# `deriveServiceOrigin` and `gatewayOriginFor` on it, and `ServiceClient`'s
+# status table and origin refusal for a non-gateway subclass, with no servers.
+lumesof_py_test(
+    name = "service_client_test",
+    srcs = ["tests/service_client_test.py"],
+    lumesof_deps = [
+        ":lumectl_auth_lib",
+        ":lumectl_connections_lib",
+        ":lumectl_core_types_lib",
+        ":lumectl_service_lib",
+    ],
+    main = "tests/service_client_test.py",
+)
+
+# `lumectl connections` through `runCli`, with no servers: the parser wiring,
+# `--help` and the signed-in gate (no session, an expired or corrupt one, an
+# auth host with no gateway to derive).
+lumesof_py_test(
+    name = "connections_cli_test",
+    srcs = ["tests/connections_cli_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/connections_cli_test.py",
+)
+
+# Its own lock: the failing `clusters create` it drives loads the `test` shape
+# first, with the shape loader's PyYAML and jsonschema.
+lumesof_req_lock(
+    name = "error_output_test_requirements",
+    lockfile = "tests/error_output_test_requirements.lock",
+    requirements = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "error_output_test_site_packages",
+    lockfile = "tests/error_output_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "error_output_test",
+    srcs = [
+        "lumectl_main.py",
+        "tests/error_output_test.py",
+    ],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/error_output_test.py",
+    pip_install = ":error_output_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "cluster_status_test",
+    srcs = ["tests/cluster_status_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/cluster_status_test.py",
+)
+
+lumesof_py_test(
+    name = "clusters_local_port_forward_test",
+    srcs = ["tests/clusters_local_port_forward_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/clusters_local_port_forward_test.py",
+)
+
+# The test renders a local cluster through `materializeClusterManifests`; an
+# `ha` render parses the vendored CloudNativePG manifest with PyYAML, so the
+# test carries its own lock with the cluster builder's requirements.
+lumesof_req_lock(
+    name = "clusters_parser_test_requirements",
+    lockfile = "tests/clusters_parser_test_requirements.lock",
+    requirements = [
+        # Listed explicitly: `lumesof_deps` contributes nothing to the lock.
+        ":lumectl_lib",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "clusters_parser_test_site_packages",
+    lockfile = "tests/clusters_parser_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "clusters_parser_test",
+    srcs = ["tests/clusters_parser_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+        "//lumecode/iam/common:token_env",
+    ],
+    main = "tests/clusters_parser_test.py",
+    pip_install = ":clusters_parser_test_site_packages",
+)
+
+# Its own lock: `print-launch-command` loads the shape the printed create names,
+# with the shape loader's PyYAML and jsonschema.
+lumesof_req_lock(
+    name = "launch_command_roundtrip_test_requirements",
+    lockfile = "tests/launch_command_roundtrip_test_requirements.lock",
+    requirements = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "launch_command_roundtrip_test_site_packages",
+    lockfile = "tests/launch_command_roundtrip_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "launch_command_roundtrip_test",
+    srcs = ["tests/launch_command_roundtrip_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/launch_command_roundtrip_test.py",
+    pip_install = ":launch_command_roundtrip_test_site_packages",
+)
+
+# Every lumectl test module runs through `runTests()`: its local state lives
+# under TEST_TMPDIR, never the shared `~/.config/lumesof`, and the run fails if
+# a test reached the default directory anyway.
+lumesof_py_library(
+    name = "local_state_isolation",
+    testonly = True,
+    srcs = ["tests/local_state_isolation.py"],
+    lumesof_deps = ["//lumecode/actgraph/local_state"],
+)
+
+# What the direct-cluster command tests replace: the provider at its seam and
+# the deploy's host commands at the orchestrator's command-runner seam. The
+# executor, orchestrator, recorder, store and materializer stay real.
+lumesof_py_library(
+    name = "direct_cluster_fixtures",
+    testonly = True,
+    srcs = ["tests/direct_cluster_fixtures.py"],
+    lumesof_deps = [
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+    ],
+)
+
+# `clusters create` and `clusters redeploy` through the real parser, adapters,
+# executor, orchestrator, recorder and local state database.
+lumesof_py_test(
+    name = "clusters_create_redeploy_test",
+    srcs = ["tests/clusters_create_redeploy_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":direct_cluster_fixtures",
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/clusters_create_redeploy_test.py",
+    pip_install = ":clusters_create_redeploy_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "clusters_create_redeploy_test_requirements",
+    lockfile = "tests/clusters_create_redeploy_test_requirements.lock",
+    requirements = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/cluster:requirements.txt",
+        "//lumecode/actgraph/cluster:protobuf_bound_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "clusters_create_redeploy_test_site_packages",
+    lockfile = "tests/clusters_create_redeploy_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# Its own lock: `clusters create` and `print-launch-command` load the built-in
+# shape `--shape` names, with the shape loader's PyYAML and jsonschema.
+lumesof_req_lock(
+    name = "clusters_command_adapter_test_requirements",
+    lockfile = "tests/clusters_command_adapter_test_requirements.lock",
+    requirements = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/cluster:cluster_manifest_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "clusters_command_adapter_test_site_packages",
+    lockfile = "tests/clusters_command_adapter_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "clusters_command_adapter_test",
+    srcs = ["tests/clusters_command_adapter_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/clusters_command_adapter_test.py",
+    pip_install = ":clusters_command_adapter_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "job_submit_test",
+    srcs = ["tests/job_submit_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        "//lumecode/iam/common:token_env_fixture",
+        "//lumecode/actgraph/local_state",
+        ":lumectl_lib",
+        # The submit test mints a real capability token with a real Ed25519 key
+        # and verifies it through `verifyJobCapabilityToken` -- the same call
+        # the Security Controller's admitter makes -- so it needs both sides of
+        # the token library and `cryptography`. All three are named here rather
+        # than reached through `//lumecode/actgraph/security_controller`, which
+        # is what used to carry `verifier` and `contract` into this test: the
+        # test imports nothing from the Security Controller, and depending on a
+        # whole component for two transitive modules means a dependency edit
+        # there breaks an import here for no visible reason.
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+    ],
+    main = "tests/job_submit_test.py",
+    pip_install = "//lumecode/actgraph/cluster:cluster_site_packages",
+)
+
+# `fake` mode end to end: the real CLI, the real local state database the deploy
+# writes the cluster's fixed capability token to, and the real minter for the
+# pre-minted token that has to keep winning over it. Nothing of the fake
+# authority, the service identity token library or the Security Controller is
+# in this test any more, so none of them is in its lock either: a lock entry
+# for a library the test never imports pins versions this test does not depend
+# on and hides which ones it does.
+lumesof_py_test(
+    name = "fake_mode_submit_test",
+    srcs = ["tests/fake_mode_submit_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        "//lumecode/iam/common:token_env_fixture",
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+        "//lumecode/iam/job_capability_tokens:contract",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+    ],
+    main = "tests/fake_mode_submit_test.py",
+    pip_install = ":fake_mode_submit_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "fake_mode_submit_test_requirements",
+    lockfile = "tests/fake_mode_submit_test_requirements.lock",
+    requirements = [
+        # Listed explicitly, not inherited: `lumesof_deps` links a library in
+        # but contributes nothing to the lock.
+        ":lumectl_lib",
+        # The shape loader's (PyYAML, jsonschema): `cluster_manifest_builder_lib`
+        # depends on `:cluster_shape`, which imports jsonschema when loaded.
+        "//lumecode/actgraph/cluster:cluster_shape_requirements.txt",
+        "//lumecode/iam/job_capability_tokens:minter",
+        "//lumecode/iam/job_capability_tokens:verifier",
+        "//lumecode/actgraph/cluster:fake_authority_bootstrap",
+        "//lumecode/actgraph/runtime/v1/flow_server:capability_token_source",
+        "tests/fake_mode_submit_test_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "fake_mode_submit_test_site_packages",
+    lockfile = "tests/fake_mode_submit_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# `clusters list`, `clusters delete` and `--cluster` resolution against the real
+# local state database; records are written by the real `clusters create`
+# adapter and executor or the real deploy recorder, with only the provider
+# replaced at its seam, or the real kubeconfig and local providers with only
+# their host commands replaced.
+lumesof_py_test(
+    name = "clusters_list_delete_test",
+    srcs = ["tests/clusters_list_delete_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":direct_cluster_fixtures",
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/clusters_list_delete_test.py",
+    pip_install = ":clusters_list_delete_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "clusters_list_delete_test_requirements",
+    lockfile = "tests/clusters_list_delete_test_requirements.lock",
+    requirements = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/cluster:requirements.txt",
+        "//lumecode/actgraph/cluster:protobuf_bound_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "clusters_list_delete_test_site_packages",
+    lockfile = "tests/clusters_list_delete_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "clusters_lumesof_test_site_packages",
+    lockfile = "tests/clusters_lumesof_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "command_input_test",
+    srcs = ["tests/command_input_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/command_input_test.py",
+    pip_install = "//lumecode/actgraph/cluster:cluster_site_packages",
+)
+
+lumesof_py_test(
+    name = "jobs_refusals_test",
+    srcs = ["tests/jobs_refusals_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/jobs_refusals_test.py",
+)
+
+# Boundary design §14: no `jobs` or `requests` module imports Flow Server's
+# client. Standard library and runfiles only; the sources are its data.
+lumesof_py_test(
+    name = "jobs_flow_server_free_test",
+    srcs = ["tests/jobs_flow_server_free_test.py"],
+    data = glob([
+        "jobs/*.py",
+        "requests/*.py",
+    ]) + ["core/cluster_api_client.py"],
+    lumesof_deps = [":local_state_isolation"],
+    main = "tests/jobs_flow_server_free_test.py",
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+lumesof_py_test(
+    name = "profile_test",
+    srcs = ["tests/profile_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/profile_test.py",
+)
+
+# Every `jobs` command and `requests submit-sync --async-mode` against the real
+# cluster API gateway over its UDS. The fixtures are the gateway's own inject
+# integration suite, listed as sources as `//lumesof:actgraph_sdk_gateway_test`
+# lists them: a real Flow Server and Security Controller over in-memory
+# PostgreSQL and the real OpNet Manager.
+lumesof_py_test(
+    name = "jobs_cluster_api_test",
+    # Two in-memory PostgreSQL instances: the flow schema's for the module,
+    # and the security schema's for each test method.
+    timeout = "long",
+    srcs = [
+        "tests/jobs_cluster_api_test.py",
+        "//lumecode/actgraph/runtime/v1/cluster_api:tests/test_jobs_integration.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/flow_server_test.py",
+        "//lumecode/actgraph/runtime/v1/flow_server:tests/operator_launch_integration_test.py",
+    ],
+    data = ["//lumecode/crdb/schemas/security_controller:security_controller_inmemory_db_server"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/iam/job_capability_tokens:contract",
+        # The cluster record `jobs submit --cluster` resolves.
+        "//lumecode/actgraph/local_state",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_executor_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_client",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_harness_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_grpc",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_substrate",
+    ],
+    main = "tests/jobs_cluster_api_test.py",
+    pip_install = ":jobs_cluster_api_test_site_packages",
+    std_deps = [
+        "//lumecode/crdb/schemas/security_controller:db_orm",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_grpc",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+        "//lumecode/actgraph/security_controller:security_controller_api_grpc",
+        "@rules_python//python/runfiles",
+    ],
+    # A whole Flow Server and Security Controller, like the suite it reuses.
+    tags = ["exclusive"],
+)
+
+lumesof_pip_install(
+    name = "iam_commands_test_site_packages",
+    lockfile = "tests/iam_commands_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "jobs_cts_mint_test_site_packages",
+    lockfile = "tests/jobs_cts_mint_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "jobs_submit_by_reference_test_site_packages",
+    lockfile = "tests/jobs_submit_by_reference_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "jobs_cluster_capability_test_site_packages",
+    lockfile = "tests/jobs_cluster_capability_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_req_lock(
+    name = "jobs_cluster_api_test_requirements",
+    lockfile = "tests/jobs_cluster_api_test_requirements.lock",
+    requirements = [
+        ":lumectl_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/iam/service_identity_manager/api:fake",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:deployment_builder_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:security_controller_client",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/security_controller:enrollment_lib",
+        "//lumecode/actgraph/security_controller:workload_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "jobs_cluster_api_test_site_packages",
+    lockfile = "tests/jobs_cluster_api_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "auth_pkce_test",
+    srcs = ["tests/auth_pkce_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_auth_lib",
+    ],
+    main = "tests/auth_pkce_test.py",
+)
+
+lumesof_py_test(
+    name = "auth_loopback_decision_test",
+    srcs = ["tests/auth_loopback_decision_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_auth_lib",
+    ],
+    main = "tests/auth_loopback_decision_test.py",
+)
+
+lumesof_py_test(
+    name = "auth_loopback_server_test",
+    srcs = ["tests/auth_loopback_server_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_auth_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/auth_loopback_server_test.py",
+)
+
+lumesof_py_test(
+    name = "auth_session_store_test",
+    srcs = ["tests/auth_session_store_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_auth_lib",
+        ":lumectl_core_types_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/auth_session_store_test.py",
+)
+
+# The optional lumesof-access identity at every lumectl HTTPS boundary.  The
+# loopback server requires a client certificate; path and invalid-state cases
+# exercise the same shared loader without contacting a deployed environment.
+# A direct cluster's commands forward its gateway themselves
+# (`core/gateway_tunnel.py`): `clusters podhealth <name>` through `runCli`
+# and the SDK, against a stand-in kubectl that serves the gateway's route.
+lumesof_py_test(
+    name = "gateway_tunnel_test",
+    srcs = ["tests/gateway_tunnel_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/gateway_tunnel_test.py",
+    pip_install = ":lumectl_site_packages",
+)
+
+# Where a gke command's Google access token comes from: the flag, gcloud, or
+# Application Default Credentials (`core/google_access_token.py`).
+lumesof_py_test(
+    name = "google_access_token_test",
+    srcs = ["tests/google_access_token_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/google_access_token_test.py",
+    pip_install = ":lumectl_site_packages",
+)
+
+lumesof_py_test(
+    name = "private_access_tls_test",
+    srcs = ["tests/private_access_tls_test.py"],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+    ],
+    main = "tests/private_access_tls_test.py",
+    pip_install = ":lumectl_site_packages",
+)
+
+lumesof_pip_install(
+    name = "user_token_source_test_site_packages",
+    lockfile = "tests/user_token_source_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "connections_client_test_site_packages",
+    lockfile = "tests/connections_client_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# `requests submit-sync`'s synchronous mode against the real gateway and a
+# real synchronous job. The fixtures are the gateway's own sync integration
+# suite, listed as sources as `//lumesof:actgraph_sdk_invoke_test` lists them:
+# a real Flow Server over in-memory PostgreSQL, a real braft substrate and
+# sidecars, and the two real operator classes in this process.
+lumesof_py_test(
+    name = "submit_sync_invoke_test",
+    # Integration harness (in-memory PostgreSQL, full substrate) runs ~12 min, past `long`'s 900 s.
+    timeout = "eternal",
+    srcs = [
+        "tests/submit_sync_invoke_test.py",
+        "//lumecode/actgraph/runtime/v1/cluster_api:tests/test_sync_integration.py",
+    ],
+    data = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:sidecar_main",
+    ],
+    lumesof_deps = [
+        ":local_state_isolation",
+        ":lumectl_lib",
+        "//lumecode/crdb/schemas/flow:db_orm",
+        "//lumecode/crdb/schemas/flow:inmemory_db",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/cluster_api:config",
+        "//lumecode/actgraph/runtime/v1/cluster_api:errors",
+        "//lumecode/actgraph/runtime/v1/cluster_api:idempotency",
+        "//lumecode/actgraph/runtime/v1/cluster_api:sync_adapter",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_lib",
+        "//lumecode/actgraph/runtime/v1/executor/local:local_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_verifier_operator_lib",
+        "//lumecode/actgraph/runtime/v1/operator:operator",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/test_utils:in_process_operator_docker_api_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    main = "tests/submit_sync_invoke_test.py",
+    pip_install = ":submit_sync_invoke_test_site_packages",
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/flow_server:dag_py_pb2",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_grpc",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_operator_py_pb2",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_core_py_pb2",
+    ],
+    # A whole Flow Server, substrate and sidecars, like the suite it reuses.
+    tags = ["exclusive"],
+)
+
+# The sync test's lock: lumectl's closure (the SDK and `httpx`), the
+# gateway's, and what Flow Server, the graph driver and Config Query need at
+# run time, named as `//lumesof:actgraph_sdk_invoke_test_requirements` names
+# them; `lumesof_deps` alone contributes nothing to a lock.
+lumesof_req_lock(
+    name = "submit_sync_invoke_test_requirements",
+    lockfile = "tests/submit_sync_invoke_test_requirements.lock",
+    requirements = [
+        ":lumectl_lib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:app",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_main_lib",
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_test_harness",
+        "//lumecode/actgraph/runtime/v1/config_query_server:service_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_client_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_sync_client",
+        "//lumecode/actgraph/runtime/v1/test_utils:standalone_graph_test_driver_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "submit_sync_invoke_test_site_packages",
+    lockfile = "tests/submit_sync_invoke_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# This package's customer-path sources, read by
+# `//lumecode/actgraph/runtime/v1/cluster_api:customer_paths_cluster_api_only_test`:
+# none may reach a cluster except through its cluster API.
+filegroup(
+    name = "customer_path_sources",
+    srcs = glob(
+        [
+            "**/*.py",
+            "*.md",
+        ],
+        exclude = ["tests/**"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/cluster_api:__pkg__"],
+)
+
+lumesof_pip_install(
+    name = "lore_client_test_site_packages",
+    lockfile = "tests/lore_client_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# `lumectl registries` through `runCli`, with no servers: the parser wiring and
+# dests, `--help` signed out, the signed-in gate, and `lore/names.py`'s rules.
+lumesof_py_test(
+    name = "registries_cli_test",
+    srcs = ["tests/registries_cli_test.py"],
+    lumesof_deps = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/registries_cli_test.py",
+)
+
+lumesof_pip_install(
+    name = "registries_commands_test_site_packages",
+    lockfile = "tests/registries_commands_test_requirements.lock",
+    tags = ["manual"],
+)
+
+# `lumectl operators` through `runCli`, with no servers: the parser wiring and
+# dests, `--help` signed out, the signed-in gate, and `defaultOperatorName`.
+lumesof_py_test(
+    name = "operators_cli_test",
+    srcs = ["tests/operators_cli_test.py"],
+    lumesof_deps = [
+        ":lumectl_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/operators_cli_test.py",
+)

@@ -1,0 +1,1 @@
+langgraph-checkpoint-conformance==0.0.2

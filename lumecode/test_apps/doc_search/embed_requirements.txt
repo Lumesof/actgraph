@@ -1,0 +1,6 @@
+# embed's own PyPI dependencies (APP_DESIGN.md section 7), beside the app's
+# shared `requirements.txt`, `gcs_objects` and `progress_db`.
+# The chunk embeddings: Vertex AI through google-genai's native async client,
+# which takes the workload connection's credential and refreshes it off the loop.
+google-genai
+google-auth

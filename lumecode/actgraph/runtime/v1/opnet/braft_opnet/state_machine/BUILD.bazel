@@ -1,0 +1,594 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_proto_grpc_cpp//:defs.bzl", "cpp_proto_library")
+
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "queue_common_proto",
+    srcs = ["proto/queue_common.proto"],
+)
+
+proto_library(
+    name = "queue_command_proto",
+    srcs = ["proto/queue_command.proto"],
+    deps = [":queue_common_proto"],
+)
+
+proto_library(
+    name = "queue_result_proto",
+    srcs = ["proto/queue_result.proto"],
+    deps = [":queue_common_proto"],
+)
+
+proto_library(
+    name = "queue_snapshot_proto",
+    srcs = ["proto/queue_snapshot.proto"],
+    deps = [":queue_common_proto"],
+)
+
+proto_library(
+    name = "multi_queue_common_proto",
+    srcs = ["proto/multi_queue_common.proto"],
+)
+
+proto_library(
+    name = "multi_queue_command_proto",
+    srcs = ["proto/multi_queue_command.proto"],
+    deps = [
+        ":multi_queue_common_proto",
+        ":queue_common_proto",
+    ],
+)
+
+proto_library(
+    name = "multi_queue_result_proto",
+    srcs = ["proto/multi_queue_result.proto"],
+    deps = [
+        ":multi_queue_common_proto",
+        ":queue_common_proto",
+    ],
+)
+
+proto_library(
+    name = "multi_queue_snapshot_proto",
+    srcs = ["proto/multi_queue_snapshot.proto"],
+    deps = [
+        ":multi_queue_common_proto",
+        ":queue_common_proto",
+        ":queue_snapshot_proto",
+    ],
+)
+
+cpp_proto_library(
+    name = "queue_common_proto_cc",
+    protos = [":queue_common_proto"],
+)
+
+cpp_proto_library(
+    name = "queue_command_proto_cc",
+    protos = [
+        ":queue_command_proto",
+        ":queue_common_proto",
+    ],
+)
+
+cpp_proto_library(
+    name = "queue_result_proto_cc",
+    protos = [
+        ":queue_common_proto",
+        ":queue_result_proto",
+    ],
+)
+
+cpp_proto_library(
+    name = "queue_snapshot_proto_cc",
+    protos = [
+        ":queue_common_proto",
+        ":queue_snapshot_proto",
+    ],
+)
+
+cpp_proto_library(
+    name = "multi_queue_common_proto_cc",
+    protos = [":multi_queue_common_proto"],
+)
+
+cpp_proto_library(
+    name = "multi_queue_command_proto_cc",
+    protos = [
+        ":multi_queue_command_proto",
+        ":multi_queue_common_proto",
+        ":queue_common_proto",
+    ],
+)
+
+cpp_proto_library(
+    name = "multi_queue_result_proto_cc",
+    protos = [
+        ":multi_queue_common_proto",
+        ":multi_queue_result_proto",
+        ":queue_common_proto",
+    ],
+)
+
+cpp_proto_library(
+    name = "multi_queue_snapshot_proto_cc",
+    protos = [
+        ":multi_queue_common_proto",
+        ":multi_queue_snapshot_proto",
+        ":queue_common_proto",
+        ":queue_snapshot_proto",
+    ],
+)
+
+cc_library(
+    name = "braft_opnet_state_machine_flags",
+    srcs = ["braft_opnet_state_machine_flags.cc"],
+    hdrs = ["braft_opnet_state_machine_flags.h"],
+    deps = [
+        "@gflags",
+    ],
+)
+
+cc_library(
+    name = "mutation_fence_message",
+    hdrs = ["mutation_fence_message.h"],
+    deps = ["@abseil-cpp//absl/strings:string_view"],
+)
+
+cc_library(
+    name = "uuid_validation",
+    srcs = ["uuid_validation.cc"],
+    hdrs = ["uuid_validation.h"],
+    deps = [
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "packed_uuid",
+    srcs = ["packed_uuid.cc"],
+    hdrs = ["packed_uuid.h"],
+    deps = [
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "deterministic_capability_id",
+    srcs = ["deterministic_capability_id.cc"],
+    hdrs = ["deterministic_capability_id.h"],
+    deps = [
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "promise_arena",
+    srcs = ["promise_arena.cc"],
+    hdrs = ["promise_arena.h"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        ":deterministic_capability_id",
+        ":expiry_index",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":packed_uuid",
+        "@abseil-cpp//absl/container:btree",
+        "@abseil-cpp//absl/container:inlined_vector",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "deterministic_queue",
+    srcs = ["deterministic_queue.cc"],
+    hdrs = ["deterministic_queue.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        ":braft_opnet_state_machine_flags",
+        ":packed_uuid",
+        ":queue_snapshot_proto_cc",
+        ":uuid_validation",
+        "@abseil-cpp//absl/container:btree",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly/coro:collect",
+        "@folly//folly/coro:task",
+    ],
+)
+
+cc_library(
+    name = "kv_store_table",
+    srcs = ["kv_store_table.cc"],
+    hdrs = ["kv_store_table.h"],
+    deps = [
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":promise_arena",
+        "@abseil-cpp//absl/container:btree",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+# Derived expiry indexes of the multi-queue (multi-queue design §5).
+cc_library(
+    name = "expiry_index",
+    hdrs = ["expiry_index.h"],
+    deps = [
+        ":packed_uuid",
+        "@abseil-cpp//absl/container:btree",
+    ],
+)
+
+cc_library(
+    name = "deterministic_multi_queue",
+    srcs = ["deterministic_multi_queue.cc"],
+    hdrs = ["deterministic_multi_queue.h"],
+    deps = [
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/common:secret_fingerprint",
+        ":braft_opnet_state_machine_flags",
+        ":deterministic_capability_id",
+        ":deterministic_queue",
+        ":expiry_index",
+        ":kv_store_table",
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":packed_uuid",
+        ":promise_arena",
+        ":uuid_validation",
+        "@abseil-cpp//absl/container:btree",
+        "@abseil-cpp//absl/container:inlined_vector",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly/coro:task",
+        "@protobuf",
+    ],
+)
+
+cc_library(
+    name = "deterministic_multi_queue_state_machine",
+    srcs = ["deterministic_multi_queue_state_machine.cc"],
+    hdrs = ["deterministic_multi_queue_state_machine.h"],
+    deps = [
+        ":deterministic_multi_queue",
+        ":kv_store_table",
+        ":mutation_fence_message",
+        ":promise_arena",
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly/coro:blocking_wait",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "packed_uuid_test",
+    srcs = ["tests/packed_uuid_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":packed_uuid",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The Promise root id vector the sync client's Python port of the derivation
+# is pinned to (substrate:opnet_substrate_sync_client_test).
+cc_test(
+    name = "deterministic_capability_id_test",
+    srcs = ["tests/deterministic_capability_id_test.cc"],
+    deps = [
+        ":deterministic_capability_id",
+        ":promise_arena",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "replay_state_memory_test",
+    srcs = ["tests/replay_state_memory_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":expiry_index",
+        ":packed_uuid",
+        "@abseil-cpp//absl/container:btree",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "promise_arena_test",
+    srcs = ["tests/promise_arena_test.cc"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        ":multi_queue_common_proto_cc",
+        ":promise_arena",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The Raft snapshot holds every piece of replicated state: a restored state
+# machine reads and applies like the original (substrate design §7.1).
+cc_test(
+    name = "state_machine_snapshot_round_trip_test",
+    srcs = ["tests/state_machine_snapshot_round_trip_test.cc"],
+    deps = [
+        ":deterministic_multi_queue",
+        ":deterministic_multi_queue_state_machine",
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":promise_arena",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:strings",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "promise_snapshot_test",
+    srcs = ["tests/promise_snapshot_test.cc"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        ":deterministic_multi_queue",
+        ":deterministic_multi_queue_state_machine",
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":packed_uuid",
+        ":promise_arena",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@folly//folly/coro:blocking_wait",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+# Cross-operator call creation and bindings (Promise state design §3-§6,
+# §10; multi-queue design §6.4 item 6, §13 item 12).
+cc_test(
+    name = "call_state_test",
+    srcs = ["tests/call_state_test.cc"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        ":deterministic_multi_queue",
+        ":deterministic_multi_queue_state_machine",
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":packed_uuid",
+        ":promise_arena",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@folly//folly/coro:blocking_wait",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "deterministic_queue_test",
+    srcs = ["tests/deterministic_queue_test.cc"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        ":deterministic_queue",
+        ":queue_snapshot_proto_cc",
+        "//third_party/folly:async_test_helpers",
+        "@abseil-cpp//absl/status:status",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "deterministic_multi_queue_state_machine_test",
+    srcs = ["tests/deterministic_multi_queue_state_machine_test.cc"],
+    deps = [
+        ":deterministic_multi_queue_state_machine",
+        ":multi_queue_command_proto_cc",
+        ":promise_arena",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":queue_snapshot_proto_cc",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings:strings",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "deterministic_multi_queue_state_machine_fence_test",
+    srcs = ["tests/deterministic_multi_queue_state_machine_fence_test.cc"],
+    deps = [
+        ":deterministic_multi_queue_state_machine",
+        ":mutation_fence_message",
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":queue_common_proto_cc",
+        "//lumecode/base/cc/braft_utils:snapshot_harness",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "deterministic_multi_queue_test",
+    srcs = ["tests/deterministic_multi_queue_test.cc"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        ":deterministic_capability_id",
+        ":deterministic_multi_queue",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":packed_uuid",
+        ":promise_arena",
+        "//third_party/folly:async_test_helpers",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+# The indexed nack_expired sweep against the old full scan (multi-queue design
+# §13 item 14).
+cc_test(
+    name = "expiry_index_differential_test",
+    srcs = ["tests/expiry_index_differential_test.cc"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        ":deterministic_multi_queue",
+        ":multi_queue_snapshot_proto_cc",
+        ":promise_arena",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@folly//folly/coro:blocking_wait",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+# Promise state design §4, §8, §10, §13: the reclaim candidates and the
+# Promise tick's owner sets against the old full scan kept as an oracle.
+cc_test(
+    name = "promise_reclaim_differential_test",
+    srcs = ["tests/promise_reclaim_differential_test.cc"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        ":deterministic_multi_queue",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":promise_arena",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:str_format",
+        "@folly//folly/coro:blocking_wait",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "multi_queue_proto_test",
+    srcs = ["tests/multi_queue_proto_test.cc"],
+    deps = [
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "kv_store_test",
+    srcs = ["tests/kv_store_test.cc"],
+    deps = [
+        ":braft_opnet_state_machine_flags",
+        "//lumecode/base/cc/braft_utils:state_machine_interface",
+        ":deterministic_multi_queue_state_machine",
+        ":kv_store_table",
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        ":promise_arena",
+        "@abseil-cpp//absl/status:status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@gflags",
+        "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "kv_store_braft_test",
+    srcs = ["tests/kv_store_braft_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":deterministic_multi_queue_state_machine",
+        ":multi_queue_command_proto_cc",
+        ":multi_queue_common_proto_cc",
+        ":multi_queue_result_proto_cc",
+        ":multi_queue_snapshot_proto_cc",
+        "//lumecode/base/cc/braft_utils:deterministic_state_machine_adapter",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/substrate:opnet_substrate_codec_adapters",
+        "@abseil-cpp//absl/status:statusor",
+        "@braft//:braft",
+        "@brpc//:brpc",
+        "@googletest//:gtest",
+        "@protobuf",
+    ],
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

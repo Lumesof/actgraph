@@ -1,0 +1,625 @@
+# BUILD.bazel
+# The local development operator backend for Executor Control.
+#
+# Split by responsibility, exactly as the Kubernetes package is, so the pieces
+# with no Docker dependency at all -- the failure taxonomy, the launch-spec
+# renderer, the status mapper -- stay unit-testable without a daemon, and so the
+# only module that talks to the Docker SDK is the adapter.
+#
+# This backend is development-and-test only. It is deliberately NOT a dependency
+# of `//lumecode/actgraph/runtime/v1/executor:executor_control_server`: it is not
+# deployable, and linking it would put the `docker` wheel in the deployed image.
+
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+lumesof_py_library(
+    name = "docker_failure_lib",
+    srcs = ["docker_failure.py"],
+)
+
+lumesof_py_library(
+    name = "docker_api_lib",
+    srcs = ["docker_api.py"],
+    lumesof_deps = [
+        ":docker_failure_lib",
+    ],
+)
+
+# No `requirements` attribute, and that absence is load-bearing.
+#
+# A `requirements` attribute on a library propagates transitively through every
+# `lumesof_deps` edge, and this library is reachable from
+# `//lumesof:actgraph_lib` -- `standalone_graph_test_driver_lib` constructs the
+# local backend -- so declaring one here put `Requires-Dist: docker` into the
+# published `lumesof-actgraph` wheel's METADATA. The SDK does not require a
+# Docker daemon to be installed; the import is lazy for exactly that reason.
+#
+# The requirement still has to reach the tests, so `requirements.txt` is named
+# directly on the `lumesof_req_lock` below instead. A lock is a leaf: it feeds
+# `lumesof_pip_install` and nothing depends on it, so nothing inherits from it.
+# The CI-slot label every test container carries ("Docker in tests" in the
+# root AGENTS.md). Stdlib only and no `requirements`: the adapter below imports
+# it and is reachable from `//lumesof:actgraph_lib`.
+lumesof_py_library(
+    name = "ci_slot_label_lib",
+    srcs = ["ci_slot_label.py"],
+)
+
+lumesof_py_library(
+    name = "docker_client_adapter_lib",
+    srcs = ["docker_client_adapter.py"],
+    lumesof_deps = [
+        ":ci_slot_label_lib",
+        ":docker_api_lib",
+        ":docker_failure_lib",
+    ],
+)
+
+# No `requirements` attribute here either, and for the same reason as
+# `docker_client_adapter_lib`: this package is reachable from
+# `//lumesof:actgraph_lib`. The module imports stdlib only -- not even
+# `docker_api` -- so there is nothing for a lock to carry.
+lumesof_py_library(
+    name = "local_cleanup_lib",
+    srcs = ["local_cleanup.py"],
+)
+
+# No `requirements` attribute, same as `local_cleanup_lib` and for the same
+# reason: this package is reachable from `//lumesof:actgraph_lib`, and a
+# library's requirements propagate transitively into the published wheel's
+# `Requires-Dist`. This module has no PyPI dependency to declare in any case --
+# it shells out to the `docker` *CLI* and imports nothing but stdlib plus the
+# label vocabulary and the filter renderer already in this package.
+lumesof_py_library(
+    name = "docker_cli_reclaim_lib",
+    srcs = ["docker_cli_reclaim.py"],
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":local_launch_spec_lib",
+    ],
+)
+
+lumesof_py_library(
+    name = "local_launch_spec_lib",
+    srcs = ["local_launch_spec.py"],
+    lumesof_deps = [
+        ":docker_api_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+lumesof_py_library(
+    name = "local_workload_status_lib",
+    srcs = ["local_workload_status.py"],
+    lumesof_deps = [
+        ":docker_api_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+lumesof_py_library(
+    name = "local_executor_lib",
+    srcs = ["local_executor.py"],
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_failure_lib",
+        # The crash registry. Stdlib-only and carries no `requirements`, so this
+        # edge adds nothing to the published wheel's `Requires-Dist`.
+        ":local_cleanup_lib",
+        ":local_launch_spec_lib",
+        ":local_workload_status_lib",
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/logging:pylib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_lib",
+        "//lumecode/actgraph/runtime/v1/executor:workload_lifecycle_lib",
+    ],
+    std_deps = [
+        "//lumecode/base/proto/grpc_health:grpc_health_grpc",
+        "//lumecode/base/proto/grpc_health:grpc_health_py_pb2",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "//lumecode/actgraph/runtime/v1/executor:executor_types_py_pb2",
+    ],
+)
+
+lumesof_py_library(
+    name = "local_executor_controller_lib",
+    srcs = ["local_executor_controller.py"],
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_cli_reclaim_lib",
+        ":docker_client_adapter_lib",
+        ":local_cleanup_lib",
+        ":local_executor_lib",
+        ":local_launch_spec_lib",
+        "//lumecode/actgraph/runtime/v1/executor:executor_controller_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+# `docker` is not in `executor_control_requirements.lock` and must not be: this
+# backend is not deployed. It therefore needs its own lock, exactly as the
+# Kubernetes package has `kubernetes_executor_requirements`. Listing a target in
+# std_deps or lumesof_deps links it and contributes nothing to a lock, so without
+# this the tests would die on `ModuleNotFoundError: docker` with every build and
+# every unit test still green.
+#
+# `requirements.txt` is listed here as a *file* rather than being declared on
+# `docker_client_adapter_lib`, because a library's `requirements` propagate to
+# every transitive consumer and this package is reachable from the published SDK
+# wheel. See the comment on that library.
+lumesof_req_lock(
+    name = "local_executor_requirements",
+    lockfile = "local_executor_requirements.lock",
+    requirements = [
+        "requirements.txt",
+        ":local_executor_controller_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "local_site_packages",
+    lockfile = "local_executor_requirements.lock",
+    tags = ["manual"],
+)
+
+# Test fixtures as a library rather than duplicated srcs, so every test
+# reconciles against the same failing-capable fake. Kept in this parent BUILD
+# file; tests/ holds no BUILD file.
+lumesof_py_library(
+    name = "local_test_fixtures_lib",
+    srcs = [
+        "tests/fake_docker_api.py",
+        "tests/local_workload_fixtures.py",
+    ],
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_failure_lib",
+        ":local_launch_spec_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+# A stand-in for `sidecar_main` that binds the same UDS and serves the same
+# standard gRPC health service, with flags for the startup shapes a real sidecar
+# is hard to provoke into: a slow cold path, an immediate exit on a bad flag, a
+# socket that never reports SERVING, and a process that ignores SIGTERM.
+lumesof_py_binary(
+    name = "fake_sidecar_main",
+    srcs = ["tests/fake_sidecar_main.py"],
+    main = "tests/fake_sidecar_main.py",
+    lumesof_deps = [
+        "//lumecode/base/python/grpc_health:pylib",
+        "//lumecode/base/python/net:pylib",
+    ],
+    std_deps = [
+        "//lumecode/base/proto/grpc_health:grpc_health_grpc",
+        "//lumecode/base/proto/grpc_health:grpc_health_py_pb2",
+    ],
+    pip_install = ":local_site_packages",
+)
+
+# A process the crash-cleanup test can actually kill.
+#
+# `local_cleanup`'s subject is what happens while the interpreter is being
+# terminated, and no in-process test can observe that: a test that signals its
+# own interpreter reports nothing. This binary launches real instances over a
+# Docker fake that `fsync`s every call to a file, so the parent can read what the
+# dying child did after it is dead.
+lumesof_py_library(
+    name = "crash_cleanup_harness_lib",
+    srcs = ["tests/crash_cleanup_harness_main.py"],
+    lumesof_deps = [
+        ":local_cleanup_lib",
+        ":local_executor_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+)
+
+lumesof_py_binary(
+    name = "crash_cleanup_harness_main",
+    srcs = ["tests/crash_cleanup_harness_main.py"],
+    main = "tests/crash_cleanup_harness_main.py",
+    lumesof_deps = [
+        ":local_cleanup_lib",
+        ":local_executor_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":local_site_packages",
+)
+
+# `local` because it spawns processes, signals them, and binds sockets under
+# /tmp. It runs the harness above out of its own runfiles and kills it.
+lumesof_py_test(
+    name = "local_executor_crash_cleanup_test",
+    srcs = ["tests/local_executor_crash_cleanup_test.py"],
+    main = "tests/local_executor_crash_cleanup_test.py",
+    data = [
+        ":crash_cleanup_harness_main",
+        ":fake_sidecar_main",
+    ],
+    lumesof_deps = [
+        ":local_cleanup_lib",
+        # Imported for the recorded operation names only, so a rename cannot
+        # make an assertion silently stop matching anything.
+        ":crash_cleanup_harness_lib",
+    ],
+    std_deps = [
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = ":local_site_packages",
+    timeout = "moderate",
+)
+
+lumesof_py_test(
+    name = "ci_slot_label_test",
+    srcs = ["tests/ci_slot_label_test.py"],
+    main = "tests/ci_slot_label_test.py",
+    lumesof_deps = [
+        ":ci_slot_label_lib",
+    ],
+)
+
+# The adapter's CI-slot label, end to end through the real Docker SDK against a
+# Unix socket the test owns that records the create request. No daemon.
+lumesof_py_test(
+    name = "docker_client_adapter_ci_slot_test",
+    srcs = ["tests/docker_client_adapter_ci_slot_test.py"],
+    main = "tests/docker_client_adapter_ci_slot_test.py",
+    lumesof_deps = [
+        ":ci_slot_label_lib",
+        ":docker_api_lib",
+        ":docker_client_adapter_lib",
+    ],
+    pip_install = ":local_site_packages",
+)
+
+lumesof_py_test(
+    name = "docker_failure_test",
+    srcs = ["tests/docker_failure_test.py"],
+    main = "tests/docker_failure_test.py",
+    lumesof_deps = [
+        ":docker_failure_lib",
+    ],
+    pip_install = ":local_site_packages",
+)
+
+# The listing operation, over both implementations of the protocol at once.
+# `docker_client_adapter_lib` is here because the adapter's `all=True` and its
+# empty-mapping guard are only observable against a client, and the stub client
+# lives in the test; no Docker daemon is involved.
+lumesof_py_test(
+    name = "docker_list_by_labels_test",
+    srcs = ["tests/docker_list_by_labels_test.py"],
+    main = "tests/docker_list_by_labels_test.py",
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_client_adapter_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":local_site_packages",
+)
+
+# The image-existence check, over every implementation of the protocol at once.
+#
+# No daemon. The adapter runs against a stub client whose exceptions are built
+# from the daemon's wire format and classified by the SDK's own factory, which
+# is what makes the "only an *image*-absent 404 becomes False" mapping
+# assertable without one -- a hand-built `ImageNotFound` could not produce the
+# bare `NotFound` that the parent-class bug turns on. One class also stands up a
+# loopback HTTP server that 404s everything, to run that same case end to end
+# through a real socket the way a stale port-forward or an ingress would.
+#
+# `local` for that server: it binds a port. No daemon and no network beyond
+# loopback.
+lumesof_py_test(
+    name = "docker_image_exists_test",
+    srcs = ["tests/docker_image_exists_test.py"],
+    main = "tests/docker_image_exists_test.py",
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_client_adapter_lib",
+        # Imported directly, to build a `DockerFailureDetails` for the
+        # no-cause case, rather than relied on transitively through
+        # `docker_api_lib`.
+        ":docker_failure_lib",
+        ":local_test_fixtures_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":local_site_packages",
+)
+
+# Requires a real Docker daemon, so it is manual. It exists for the claims no
+# stub can make: that the SDK really raises `docker.errors.ImageNotFound` for an
+# absent image -- without which the stub test above is asserting its own
+# assumption -- and that a client whose socket does not exist makes
+# `async_imageExists` raise rather than report the image missing. It builds a
+# two-line `FROM scratch` probe image rather than pulling one, so it needs a
+# daemon but no registry and no network.
+lumesof_py_test(
+    name = "docker_image_exists_docker_test",
+    srcs = ["tests/docker_image_exists_docker_test.py"],
+    main = "tests/docker_image_exists_docker_test.py",
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_client_adapter_lib",
+    ],
+    pip_install = ":local_site_packages",
+    tags = [
+        "manual",
+        "integration",
+        "docker",
+    ],
+    timeout = "moderate",
+)
+
+lumesof_py_test(
+    name = "local_launch_spec_test",
+    srcs = ["tests/local_launch_spec_test.py"],
+    main = "tests/local_launch_spec_test.py",
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+        # Imported by the test only, to assert that the flag names and the
+        # Pod-contract socket path this package restates still equal the ones
+        # Flow Server and the Kubernetes backend render. The library itself
+        # depends on neither.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        "//lumecode/actgraph/runtime/v1/flow_server:server_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = "//lumecode/actgraph/runtime/v1/flow_server:flow_server_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "local_workload_status_test",
+    srcs = ["tests/local_workload_status_test.py"],
+    main = "tests/local_workload_status_test.py",
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":local_workload_status_lib",
+        # Test-only, for the same reason as above: the shared phase and reason
+        # strings are asserted equal to the Kubernetes ones.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:workload_status_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_site_packages",
+)
+
+lumesof_py_test(
+    name = "local_executor_test",
+    srcs = ["tests/local_executor_test.py"],
+    main = "tests/local_executor_test.py",
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_cli_reclaim_lib",
+        ":local_executor_controller_lib",
+        ":local_executor_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+        ":local_workload_status_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":local_site_packages",
+)
+
+# Real sidecar subprocess, fake Docker. The sidecar is the fake one -- same UDS,
+# same health service, controllable startup -- because what is under test is the
+# executor's gate, ordering and teardown, not the C++ sidecar's cold path.
+# `local` because it spawns processes and binds sockets under /tmp.
+lumesof_py_test(
+    name = "local_executor_sidecar_test",
+    srcs = ["tests/local_executor_sidecar_test.py"],
+    main = "tests/local_executor_sidecar_test.py",
+    data = [
+        ":fake_sidecar_main",
+    ],
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":local_executor_controller_lib",
+        ":local_executor_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+        ":local_workload_status_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = ":local_site_packages",
+    timeout = "moderate",
+)
+
+# The launch path's wiring into the crash registry: the run-token label the
+# sweep's filter matches on, the registration ordering, and the create/start
+# rollback. Real sidecar subprocess -- a registry entry that records a pid it
+# cannot signal is the failure the pid exists to prevent -- and a fake Docker
+# that implements the blocking reclaim half for real. `local` because it spawns
+# processes, signals them, and binds sockets under /tmp.
+lumesof_py_test(
+    name = "local_executor_reclaim_wiring_test",
+    srcs = ["tests/local_executor_reclaim_wiring_test.py"],
+    main = "tests/local_executor_reclaim_wiring_test.py",
+    data = [
+        ":fake_sidecar_main",
+    ],
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_cli_reclaim_lib",
+        ":local_cleanup_lib",
+        ":local_executor_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = ":local_site_packages",
+    timeout = "moderate",
+)
+
+# The `docker` CLI reclaimer, against a recording runner. No daemon: the runner
+# is a constructor argument, so argv shape, ordering and the absent-container
+# handling are all assertable without one. `local` because a handful of cases
+# spawn a real child to prove that an overrunning one is killed rather than
+# left, and that it stays in this process group.
+lumesof_py_test(
+    name = "docker_cli_reclaim_test",
+    srcs = ["tests/docker_cli_reclaim_test.py"],
+    main = "tests/docker_cli_reclaim_test.py",
+    lumesof_deps = [
+        ":docker_cli_reclaim_lib",
+        # Test-only. The per-call timeouts are asserted against the crash
+        # budget and container grace they were sized from, so shrinking those
+        # fails here rather than silently turning these into overruns. The
+        # library itself does not depend on `local_cleanup`.
+        ":local_cleanup_lib",
+        ":local_launch_spec_lib",
+    ],
+    pip_install = ":local_site_packages",
+)
+
+# The same reclaimer against a real daemon, for the claims the recording runner
+# cannot make: that `-a` is what surfaces an exited container, that the label
+# filter really excludes another run's container, that an absent container is
+# success -- and, most importantly, that the exit code and stderr the unit
+# tests script their fake with are the ones Docker actually produces. Without
+# that last one those tests are circular.
+lumesof_py_test(
+    name = "docker_cli_reclaim_docker_test",
+    srcs = ["tests/docker_cli_reclaim_docker_test.py"],
+    main = "tests/docker_cli_reclaim_docker_test.py",
+    lumesof_deps = [
+        ":ci_slot_label_lib",
+        ":docker_cli_reclaim_lib",
+        ":local_launch_spec_lib",
+    ],
+    pip_install = ":local_site_packages",
+    tags = [
+        "manual",
+        "integration",
+        "docker",
+    ],
+    # Long, not moderate: the busybox pull gets 600 s, past moderate's 300 s;
+    # the other Docker calls normally take seconds each.
+    timeout = "long",
+)
+
+# Requires a real Docker daemon, so it is manual. It exists for the one claim no
+# fake can make: that a `0660` socket in a `0750` bind-mounted directory is reachable
+# from a container running as an unknown non-root uid that was given the socket's
+# group with `--group-add`.
+lumesof_py_test(
+    name = "local_executor_docker_integration_test",
+    srcs = ["tests/local_executor_docker_integration_test.py"],
+    main = "tests/local_executor_docker_integration_test.py",
+    data = [
+        ":fake_sidecar_main",
+        "//lumecode/actgraph/runtime/v1/test_utils:test_busybox_load",
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_load",
+    ],
+    lumesof_deps = [
+        ":docker_api_lib",
+        ":docker_cli_reclaim_lib",
+        ":docker_client_adapter_lib",
+        ":local_cleanup_lib",
+        ":local_executor_lib",
+        ":local_executor_controller_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+        "//lumecode/actgraph/runtime/v1/test_utils:test_registry_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+        "@rules_python//python/runfiles",
+    ],
+    pip_install = ":local_site_packages",
+    tags = [
+        "manual",
+        "integration",
+        "docker",
+    ],
+    # Eternal, not long: each image load and push gets 600 s, and together
+    # they can outlast long's 900 s on a loaded CI host.
+    timeout = "eternal",
+)
+
+# Requires a real Docker daemon, so it is manual. It pins what Docker's `label`
+# filter actually does, because `buildLabelFilterTerms`'s guard is justified by
+# that behaviour and was once justified by the inverse of it: the docstring
+# claimed `label=key=` widens a listing to every container carrying the key,
+# when the daemon matches it against the empty string exactly and so narrows the
+# listing to nothing. No fake can settle that question -- it would be asserting
+# the assumption under test -- so the daemon settles it here.
+lumesof_py_test(
+    name = "docker_label_filter_semantics_docker_test",
+    srcs = ["tests/docker_label_filter_semantics_docker_test.py"],
+    main = "tests/docker_label_filter_semantics_docker_test.py",
+    lumesof_deps = [
+        ":ci_slot_label_lib",
+        ":docker_client_adapter_lib",
+        ":local_launch_spec_lib",
+        ":local_test_fixtures_lib",
+    ],
+    std_deps = [
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_service_py_proto",
+    ],
+    pip_install = ":local_site_packages",
+    tags = [
+        "manual",
+        "integration",
+        "docker",
+    ],
+    timeout = "moderate",
+)
+
+# This package's sources, read by
+# `//lumecode/actgraph/runtime/v1/tools:scatter_gather_terms_guard_test`: no
+# term the scatter/gather rename replaced may come back.
+filegroup(
+    name = "scatter_gather_terms_sources",
+    srcs = glob(
+        ["**"],
+        exclude = ["**/*.md", "**/*.lock"],
+    ),
+    visibility = ["//lumecode/actgraph/runtime/v1/tools:__pkg__"],
+)

@@ -1,0 +1,2 @@
+# `fastapi.testclient.TestClient` imports httpx; nothing outside the tests does.
+httpx

@@ -1,0 +1,8 @@
+SQLAlchemy
+asyncpg
+grpclib
+opentelemetry-api
+opentelemetry-exporter-otlp
+opentelemetry-sdk
+protobuf
+sqlalchemy-cockroachdb

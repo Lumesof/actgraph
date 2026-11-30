@@ -1,0 +1,835 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_proto_grpc_cpp//:defs.bzl", "cpp_proto_library")
+
+package(default_visibility = ["//visibility:private"])
+
+cc_library(
+    name = "crypto_types",
+    hdrs = ["crypto_types.h"],
+)
+
+cc_library(
+    name = "crypto_exception",
+    hdrs = ["crypto_exception.h"],
+    deps = [":crypto_types"],
+)
+
+cc_library(
+    name = "cleansing_memory_resource",
+    srcs = ["cleansing_memory_resource.cc"],
+    hdrs = ["cleansing_memory_resource.h"],
+    deps = ["//third_party/openssl:crypto"],
+)
+
+cc_library(
+    name = "crypto_bytes",
+    srcs = ["crypto_bytes.cc"],
+    hdrs = ["crypto_bytes.h"],
+    deps = [
+        ":cleansing_memory_resource",
+        ":crypto_types",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "provider_bootstrap",
+    srcs = ["provider_bootstrap.cc"],
+    hdrs = ["provider_bootstrap.h"],
+    implementation_deps = [":interface_core_provider"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "crypto",
+    srcs = ["crypto.cc"],
+    hdrs = ["crypto.h"],
+    implementation_deps = [
+        ":openssl_provider",
+        ":provider_bootstrap",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":interface_aead",
+        ":interface_certificate_codec",
+        ":interface_core_provider",
+        ":interface_hash",
+        ":interface_key_codec",
+        ":interface_keys",
+        ":interface_pki",
+        ":interface_resumable_hash",
+        ":interface_signature",
+        "@folly//folly:singleton",
+    ],
+)
+
+cc_library(
+    name = "interface_core_object",
+    hdrs = ["interfaces/core/crypto_object.h"],
+    deps = [
+        ":crypto_exception",
+    ],
+)
+
+cc_library(
+    name = "interface_core_provider",
+    hdrs = ["interfaces/core/crypto_provider.h"],
+    visibility = ["//lumecode/base/cc/lumesof:__pkg__"],
+    deps = [
+        ":crypto_exception",
+        ":interface_core_object",
+    ],
+)
+
+cc_library(
+    name = "interface_hash",
+    hdrs = ["interfaces/hash/hash.h"],
+    deps = [
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+    ],
+)
+
+# Resumable hash interfaces. Speaks bytes only: must never depend on
+# :resumable_hash_state_proto (the quarantine rule of
+# crypto_library_design.md); only openssl/ provider targets do.
+cc_library(
+    name = "interface_resumable_hash",
+    hdrs = [
+        "interfaces/hash/resumable_hash_scheme.h",
+        "interfaces/hash/resumable_hash_state.h",
+        "interfaces/hash/resumable_hasher.h",
+    ],
+    deps = [
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+    ],
+)
+
+# Serialized resumable hash state. Sidecar: depended on by provider
+# implementations, never by interfaces/.
+proto_library(
+    name = "resumable_hash_state_proto",
+    srcs = ["resumable_hash_state.proto"],
+)
+
+cpp_proto_library(
+    name = "resumable_hash_state_proto_cc",
+    protos = [":resumable_hash_state_proto"],
+)
+
+cc_library(
+    name = "interface_mac",
+    hdrs = ["interfaces/mac/mac.h"],
+    deps = [
+        ":crypto_bytes",
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+        ":interface_hash",
+    ],
+)
+
+cc_library(
+    name = "interface_keys",
+    hdrs = ["interfaces/keys/keys.h"],
+    deps = [
+        ":crypto_bytes",
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+    ],
+)
+
+cc_library(
+    name = "interface_signature",
+    hdrs = ["interfaces/signature/signature.h"],
+    deps = [
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+        ":interface_hash",
+        ":interface_keys",
+    ],
+)
+
+cc_library(
+    name = "interface_aead",
+    hdrs = ["interfaces/aead/aead.h"],
+    deps = [
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+        ":interface_keys",
+    ],
+)
+
+cc_library(
+    name = "interface_pki",
+    hdrs = ["interfaces/pki/certificate.h"],
+    deps = [
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+        ":interface_hash",
+        ":interface_keys",
+        ":interface_signature",
+    ],
+)
+
+cc_library(
+    name = "interface_certificate_codec",
+    hdrs = ["interfaces/codec/certificate_codec.h"],
+    deps = [
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+        ":interface_pki",
+    ],
+)
+
+cc_library(
+    name = "interface_key_codec",
+    hdrs = ["interfaces/codec/key_codec.h"],
+    deps = [
+        ":crypto_exception",
+        ":crypto_types",
+        ":interface_core_object",
+        ":interface_keys",
+    ],
+)
+
+cc_library(
+    name = "openssl_native_ptrs",
+    hdrs = ["openssl/core/native_ptrs.h"],
+    deps = ["//third_party/openssl:crypto"],
+)
+
+cc_library(
+    name = "openssl_error_util",
+    srcs = ["openssl/core/error_util.cc"],
+    hdrs = ["openssl/core/error_util.h"],
+    deps = [
+        ":crypto_exception",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_provider",
+    srcs = ["openssl/core/open_ssl_provider.cc"],
+    hdrs = ["openssl/core/open_ssl_provider.h"],
+    deps = [
+        ":crypto_bytes",
+        ":interface_core_provider",
+        ":openssl_aead_scheme",
+        ":openssl_certificate_chain",
+        ":openssl_certificate_codec",
+        ":openssl_certificate_issuer",
+        ":openssl_certificate_path_validator",
+        ":openssl_certificate_request_builder",
+        ":openssl_certificate_store",
+        ":openssl_hash_scheme",
+        ":openssl_key_codec",
+        ":openssl_resumable_hash_scheme",
+        ":openssl_signature_scheme",
+        ":openssl_symmetric_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_hasher",
+    srcs = ["openssl/hash/open_ssl_hasher.cc"],
+    hdrs = ["openssl/hash/open_ssl_hasher.h"],
+    deps = [
+        ":interface_hash",
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_hash_scheme",
+    srcs = ["openssl/hash/open_ssl_hash_scheme.cc"],
+    hdrs = ["openssl/hash/open_ssl_hash_scheme.h"],
+    deps = [
+        ":interface_hash",
+        ":openssl_hasher",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_resumable_hash_state",
+    srcs = ["openssl/hash/open_ssl_resumable_hash_state.cc"],
+    hdrs = ["openssl/hash/open_ssl_resumable_hash_state.h"],
+    deps = [
+        ":crypto_exception",
+        ":interface_resumable_hash",
+        ":resumable_hash_state_proto_cc",
+        "@abseil-cpp//absl/log:absl_log",
+    ],
+)
+
+cc_library(
+    name = "openssl_resumable_hasher",
+    srcs = ["openssl/hash/open_ssl_resumable_hasher.cc"],
+    hdrs = ["openssl/hash/open_ssl_resumable_hasher.h"],
+    # SHA256_Init/Update/Final are deprecated in OpenSSL 3.0 and are the only
+    # OpenSSL SHA-256 API with exportable state. Suppressed for this target's
+    # own sources only; local_defines do not propagate to dependents.
+    local_defines = ["OPENSSL_SUPPRESS_DEPRECATED"],
+    deps = [
+        ":crypto_exception",
+        ":interface_resumable_hash",
+        ":openssl_error_util",
+        ":openssl_resumable_hash_state",
+        "//third_party/openssl:crypto",
+        "@abseil-cpp//absl/log:absl_log",
+    ],
+)
+
+cc_library(
+    name = "openssl_resumable_hash_scheme",
+    srcs = ["openssl/hash/open_ssl_resumable_hash_scheme.cc"],
+    hdrs = ["openssl/hash/open_ssl_resumable_hash_scheme.h"],
+    deps = [
+        ":interface_resumable_hash",
+        ":openssl_resumable_hash_state",
+        ":openssl_resumable_hasher",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_hmac",
+    srcs = ["openssl/mac/open_ssl_hmac.cc"],
+    hdrs = ["openssl/mac/open_ssl_hmac.h"],
+    deps = [
+        ":interface_mac",
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_hmac_factory",
+    srcs = ["openssl/mac/open_ssl_hmac_factory.cc"],
+    hdrs = ["openssl/mac/open_ssl_hmac_factory.h"],
+    deps = [
+        ":interface_mac",
+        ":openssl_hmac",
+    ],
+)
+
+cc_library(
+    name = "openssl_key_util",
+    srcs = ["openssl/keys/open_ssl_key_util.cc"],
+    hdrs = ["openssl/keys/open_ssl_key_util.h"],
+    deps = [
+        ":interface_keys",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_public_key",
+    srcs = ["openssl/keys/open_ssl_public_key.cc"],
+    hdrs = ["openssl/keys/open_ssl_public_key.h"],
+    deps = [
+        ":interface_keys",
+        ":openssl_error_util",
+        ":openssl_key_util",
+        ":openssl_native_ptrs",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_private_key",
+    srcs = ["openssl/keys/open_ssl_private_key.cc"],
+    hdrs = ["openssl/keys/open_ssl_private_key.h"],
+    deps = [
+        ":interface_keys",
+        ":openssl_error_util",
+        ":openssl_key_util",
+        ":openssl_native_ptrs",
+        ":openssl_public_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_symmetric_key",
+    srcs = ["openssl/keys/open_ssl_symmetric_key.cc"],
+    hdrs = ["openssl/keys/open_ssl_symmetric_key.h"],
+    deps = [
+        ":interface_keys",
+    ],
+)
+
+cc_library(
+    name = "openssl_key_codec",
+    srcs = ["openssl/codec/open_ssl_key_codec.cc"],
+    hdrs = ["openssl/codec/open_ssl_key_codec.h"],
+    deps = [
+        ":interface_key_codec",
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        ":openssl_private_key",
+        ":openssl_public_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_digest_signer",
+    srcs = ["openssl/signature/open_ssl_digest_signer.cc"],
+    hdrs = ["openssl/signature/open_ssl_digest_signer.h"],
+    deps = [
+        ":interface_signature",
+        ":openssl_error_util",
+        ":openssl_hash_scheme",
+        ":openssl_native_ptrs",
+        ":openssl_private_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_digest_verifier",
+    srcs = ["openssl/signature/open_ssl_digest_verifier.cc"],
+    hdrs = ["openssl/signature/open_ssl_digest_verifier.h"],
+    deps = [
+        ":interface_signature",
+        ":openssl_error_util",
+        ":openssl_hash_scheme",
+        ":openssl_native_ptrs",
+        ":openssl_public_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_ed25519_signer",
+    srcs = ["openssl/signature/open_ssl_ed25519_signer.cc"],
+    hdrs = ["openssl/signature/open_ssl_ed25519_signer.h"],
+    deps = [
+        ":interface_signature",
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        ":openssl_private_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_ed25519_verifier",
+    srcs = ["openssl/signature/open_ssl_ed25519_verifier.cc"],
+    hdrs = ["openssl/signature/open_ssl_ed25519_verifier.h"],
+    deps = [
+        ":interface_signature",
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        ":openssl_public_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_signature_scheme",
+    srcs = ["openssl/signature/open_ssl_signature_scheme.cc"],
+    hdrs = ["openssl/signature/open_ssl_signature_scheme.h"],
+    deps = [
+        ":interface_signature",
+        ":openssl_digest_signer",
+        ":openssl_digest_verifier",
+        ":openssl_ed25519_signer",
+        ":openssl_ed25519_verifier",
+        ":openssl_hash_scheme",
+        ":openssl_private_key",
+        ":openssl_public_key",
+    ],
+)
+
+cc_library(
+    name = "openssl_certificate",
+    srcs = ["openssl/pki/open_ssl_certificate.cc"],
+    hdrs = ["openssl/pki/open_ssl_certificate.h"],
+    deps = [
+        ":interface_pki",
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        ":openssl_public_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_certificate_chain",
+    srcs = ["openssl/pki/open_ssl_certificate_chain.cc"],
+    hdrs = ["openssl/pki/open_ssl_certificate_chain.h"],
+    deps = [
+        ":interface_pki",
+    ],
+)
+
+cc_library(
+    name = "openssl_certificate_store",
+    srcs = ["openssl/pki/open_ssl_certificate_store.cc"],
+    hdrs = ["openssl/pki/open_ssl_certificate_store.h"],
+    deps = [
+        ":interface_pki",
+        ":openssl_certificate",
+        ":openssl_native_ptrs",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_certificate_path_validator",
+    srcs = ["openssl/pki/open_ssl_certificate_path_validator.cc"],
+    hdrs = ["openssl/pki/open_ssl_certificate_path_validator.h"],
+    deps = [
+        ":interface_pki",
+        ":openssl_certificate",
+        ":openssl_certificate_chain",
+        ":openssl_certificate_store",
+        ":openssl_native_ptrs",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_certificate_request",
+    srcs = ["openssl/pki/open_ssl_certificate_request.cc"],
+    hdrs = ["openssl/pki/open_ssl_certificate_request.h"],
+    deps = [
+        ":interface_pki",
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        ":openssl_public_key",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_signature_digest",
+    srcs = ["openssl/pki/open_ssl_signature_digest.cc"],
+    hdrs = ["openssl/pki/open_ssl_signature_digest.h"],
+    deps = [
+        ":crypto_exception",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_certificate_request_builder",
+    srcs = ["openssl/pki/open_ssl_certificate_request_builder.cc"],
+    hdrs = ["openssl/pki/open_ssl_certificate_request_builder.h"],
+    deps = [
+        ":interface_pki",
+        ":openssl_certificate_request",
+        ":openssl_native_ptrs",
+        ":openssl_private_key",
+        ":openssl_public_key",
+        ":openssl_signature_digest",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_certificate_issuer",
+    srcs = ["openssl/pki/open_ssl_certificate_issuer.cc"],
+    hdrs = ["openssl/pki/open_ssl_certificate_issuer.h"],
+    deps = [
+        ":interface_pki",
+        ":openssl_certificate",
+        ":openssl_certificate_request",
+        ":openssl_native_ptrs",
+        ":openssl_private_key",
+        ":openssl_signature_digest",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_certificate_codec",
+    srcs = ["openssl/codec/open_ssl_certificate_codec.cc"],
+    hdrs = ["openssl/codec/open_ssl_certificate_codec.h"],
+    deps = [
+        ":interface_certificate_codec",
+        ":openssl_certificate",
+        ":openssl_certificate_chain",
+        ":openssl_certificate_request",
+        ":openssl_native_ptrs",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_aes_gcm_cipher",
+    srcs = ["openssl/aead/open_ssl_aes_gcm_cipher.cc"],
+    hdrs = ["openssl/aead/open_ssl_aes_gcm_cipher.h"],
+    deps = [
+        ":interface_aead",
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        "//third_party/openssl:crypto",
+    ],
+)
+
+cc_library(
+    name = "openssl_aead_scheme",
+    srcs = ["openssl/aead/open_ssl_aead_scheme.cc"],
+    hdrs = ["openssl/aead/open_ssl_aead_scheme.h"],
+    deps = [
+        ":interface_aead",
+        ":openssl_aes_gcm_cipher",
+    ],
+)
+
+cc_library(
+    name = "ctr_hmac_aead_cipher",
+    srcs = ["openssl/aead/ctr_hmac_aead_cipher.cc"],
+    hdrs = ["openssl/aead/ctr_hmac_aead_cipher.h"],
+    deps = [
+        ":interface_aead",
+        ":openssl_aes_gcm_cipher",
+    ],
+)
+
+cc_test(
+    name = "crypto_singleton_test",
+    srcs = ["tests/crypto_singleton_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":crypto",
+        ":openssl_provider",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "crypto_conformance_test",
+    srcs = ["tests/crypto_conformance_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":crypto",
+        ":openssl_provider",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "crypto_exception_test",
+    srcs = ["tests/crypto_exception_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":crypto_exception",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "crypto_bytes_test",
+    srcs = ["tests/crypto_bytes_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":cleansing_memory_resource",
+        ":crypto_bytes",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "crypto_object_test",
+    srcs = ["tests/crypto_object_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":interface_core_object",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "crypto_provider_test",
+    srcs = ["tests/crypto_provider_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":crypto_bytes",
+        ":interface_core_provider",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "hash_mac_interfaces_test",
+    srcs = ["tests/hash_mac_interfaces_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":interface_hash",
+        ":interface_mac",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "keys_interfaces_test",
+    srcs = ["tests/keys_interfaces_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":interface_keys",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "signature_interfaces_test",
+    srcs = ["tests/signature_interfaces_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":interface_signature",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "aead_interfaces_test",
+    srcs = ["tests/aead_interfaces_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":interface_aead",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "pki_codec_interfaces_test",
+    srcs = ["tests/pki_codec_interfaces_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":interface_certificate_codec",
+        ":interface_key_codec",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "openssl_core_test",
+    srcs = ["tests/openssl_core_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":openssl_error_util",
+        ":openssl_native_ptrs",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "open_ssl_provider_skeleton_test",
+    srcs = ["tests/open_ssl_provider_skeleton_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":openssl_provider",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "openssl_hash_hmac_test",
+    srcs = ["tests/openssl_hash_hmac_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":openssl_hash_scheme",
+        ":openssl_hmac_factory",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "openssl_resumable_hash_test",
+    srcs = ["tests/openssl_resumable_hash_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":crypto",
+        ":openssl_provider",
+        ":openssl_resumable_hash_scheme",
+        ":openssl_resumable_hash_state",
+        "//third_party/openssl:crypto",
+        "@abseil-cpp//absl/log:absl_log",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Same known-answer suite with SHA-NI masked (CPUID leaf 7 EBX bit 29), so
+# SHA256_Update takes OpenSSL's AVX2-or-older dispatch path. The define makes
+# the suite assert that the mask is in effect.
+cc_test(
+    name = "openssl_resumable_hash_sha_ni_masked_test",
+    srcs = ["tests/openssl_resumable_hash_test.cc"],
+    env = {"OPENSSL_ia32cap": ":~0x20000000"},
+    linkopts = ["-lm"],
+    local_defines = ["LUMESOF_EXPECT_SHA_NI_MASKED"],
+    deps = [
+        ":crypto",
+        ":openssl_provider",
+        ":openssl_resumable_hash_scheme",
+        ":openssl_resumable_hash_state",
+        "//third_party/openssl:crypto",
+        "@abseil-cpp//absl/log:absl_log",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "openssl_keys_signature_test",
+    srcs = ["tests/openssl_keys_signature_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":openssl_key_codec",
+        ":openssl_private_key",
+        ":openssl_public_key",
+        ":openssl_signature_scheme",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "openssl_aead_test",
+    srcs = ["tests/openssl_aead_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":ctr_hmac_aead_cipher",
+        ":openssl_aead_scheme",
+        ":openssl_symmetric_key",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "openssl_pki_end_to_end_test",
+    srcs = ["tests/openssl_pki_end_to_end_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":openssl_certificate",
+        ":openssl_certificate_chain",
+        ":openssl_certificate_codec",
+        ":openssl_certificate_issuer",
+        ":openssl_certificate_path_validator",
+        ":openssl_certificate_request",
+        ":openssl_certificate_request_builder",
+        ":openssl_certificate_store",
+        ":openssl_private_key",
+        ":openssl_provider",
+        ":openssl_signature_scheme",
+        "@googletest//:gtest_main",
+    ],
+)

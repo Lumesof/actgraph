@@ -1,0 +1,1708 @@
+{
+  "name": "stress-25x4-sync",
+  "operators": [
+    {
+      "name": "sorter-entry",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-root",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-01",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-02",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-03",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-04",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-05",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-06",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-07",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-08",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-09",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-10",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-even-11",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-01",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-02",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-03",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-04",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-05",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-06",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-07",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-08",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-09",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-10",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "sorter-odd-11",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_sorter_operator_image@sha256:43ec201370c5d8d6d530e65456646238c6d96ef2bd522c2928b85f62432fe924",
+      "ports": [
+        {
+          "name": "input",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "even_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_out",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      },
+      "initArgs": {
+        "threshold": "0"
+      }
+    },
+    {
+      "name": "verifier",
+      "imageUrl": "us-central1-docker.pkg.dev/lumesof-sdk-infra/sdk-docker-registry/lumecode-lumeflow-runtime-v1-operator-even_odd_sync_verifier_operator_image@sha256:f082408b312c7730547dfb029f1a978e39b20ccd1f7b1858e9f40fb6fd0ea8f3",
+      "ports": [
+        {
+          "name": "even_in",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "odd_in",
+          "direction": "INGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+          }
+        },
+        {
+          "name": "output",
+          "direction": "EGRESS",
+          "payloadType": {
+            "serializationFormat": "PROTO",
+            "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.VerdictMessage"
+          }
+        }
+      ],
+      "instancePolicy": {
+        "numMinInstances": 4,
+        "numMaxInstances": 4
+      }
+    }
+  ],
+  "graphType": "SYNC",
+  "links": [
+    {
+      "name": "request",
+      "ingressOperator": "sorter-entry",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "SYNC_INJECTOR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-entry",
+          "port": "input"
+        }
+      }
+    },
+    {
+      "name": "entry-to-root",
+      "ingressOperator": "sorter-root",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-root",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-entry",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-entry",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-01",
+      "ingressOperator": "sorter-even-01",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-01",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-root",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-01",
+      "ingressOperator": "sorter-odd-01",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-01",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-root",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-02",
+      "ingressOperator": "sorter-even-02",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-02",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-01",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-01",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-02",
+      "ingressOperator": "sorter-odd-02",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-02",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-01",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-01",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-03",
+      "ingressOperator": "sorter-even-03",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-03",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-02",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-02",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-03",
+      "ingressOperator": "sorter-odd-03",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-03",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-02",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-02",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-04",
+      "ingressOperator": "sorter-even-04",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-04",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-03",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-03",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-04",
+      "ingressOperator": "sorter-odd-04",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-04",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-03",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-03",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-05",
+      "ingressOperator": "sorter-even-05",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-05",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-04",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-04",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-05",
+      "ingressOperator": "sorter-odd-05",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-05",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-04",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-04",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-06",
+      "ingressOperator": "sorter-even-06",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-06",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-05",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-05",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-06",
+      "ingressOperator": "sorter-odd-06",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-06",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-05",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-05",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-07",
+      "ingressOperator": "sorter-even-07",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-07",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-06",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-06",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-07",
+      "ingressOperator": "sorter-odd-07",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-07",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-06",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-06",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-08",
+      "ingressOperator": "sorter-even-08",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-08",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-07",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-07",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-08",
+      "ingressOperator": "sorter-odd-08",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-08",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-07",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-07",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-09",
+      "ingressOperator": "sorter-even-09",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-09",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-08",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-08",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-09",
+      "ingressOperator": "sorter-odd-09",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-09",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-08",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-08",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-10",
+      "ingressOperator": "sorter-even-10",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-10",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-09",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-09",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-10",
+      "ingressOperator": "sorter-odd-10",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-10",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-09",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-09",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "even-11",
+      "ingressOperator": "sorter-even-11",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-even-11",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-10",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-10",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "odd-11",
+      "ingressOperator": "sorter-odd-11",
+      "ingressPort": "input",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "sorter-odd-11",
+          "port": "input"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-10",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-10",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "verify-even",
+      "ingressOperator": "verifier",
+      "ingressPort": "even_in",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "verifier",
+          "port": "even_in"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-11",
+            "port": "even_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-11",
+            "port": "even_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "verify-odd",
+      "ingressOperator": "verifier",
+      "ingressPort": "odd_in",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.NumberMessage"
+      },
+      "linkType": "REGULAR",
+      "ingressEndpoint": {
+        "port": {
+          "operator": "verifier",
+          "port": "odd_in"
+        }
+      },
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "sorter-even-11",
+            "port": "odd_out"
+          }
+        },
+        {
+          "port": {
+            "operator": "sorter-odd-11",
+            "port": "odd_out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reply",
+      "payloadType": {
+        "serializationFormat": "PROTO",
+        "typeUrl": "type.googleapis.com/lumecode.lumeflow.runtime.v1.VerdictMessage"
+      },
+      "linkType": "SYNC_RETRIEVER",
+      "egressEndpoints": [
+        {
+          "port": {
+            "operator": "verifier",
+            "port": "output"
+          }
+        }
+      ]
+    }
+  ],
+  "dagIngress": {
+    "operator": "sorter-entry",
+    "port": "input"
+  },
+  "dagEgress": {
+    "operator": "verifier",
+    "port": "output"
+  }
+}

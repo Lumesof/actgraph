@@ -1,0 +1,4 @@
+# The SDK talks to the cluster API over HTTP (`Client` in `_actgraph_sdk.py`).
+# Imported lazily, when a client first sends: operator and graph images import
+# `lumesof.actgraph` too and do not need it.
+httpx

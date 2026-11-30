@@ -1,0 +1,24 @@
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+alias(
+    name = "crypto",
+    actual = "@openssl//:crypto",
+)
+
+alias(
+    name = "ssl",
+    actual = "@openssl//:ssl",
+)
+
+cc_test(
+    name = "openssl_smoke_test",
+    srcs = ["tests/openssl_smoke_test.cc"],
+    linkopts = ["-lm"],
+    deps = [
+        ":crypto",
+        ":ssl",
+        "@googletest//:gtest_main",
+    ],
+)

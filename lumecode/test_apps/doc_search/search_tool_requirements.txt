@@ -1,0 +1,12 @@
+# search_tool's own PyPI dependencies (APP_DESIGN.md section 7), beside the
+# app's shared `requirements.txt`.
+# The query embedding: Vertex AI through google-genai's native async client.
+google-genai
+# The connection credential `lumesof.actgraph.googleCredentials` returns, and the
+# transport its synchronous `refresh` takes.
+google-auth
+requests
+# The GCS JSON API: the manifest and its shards.
+httpx
+# Exact cosine top-k over the published version's vectors.
+numpy

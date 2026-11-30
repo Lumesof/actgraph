@@ -1,0 +1,7 @@
+# Test-only PyPI requirements of `langgraph_operator_integration_test`, named
+# only on its lock. `docker`: `StandaloneGraphTestDriver` runs the operator
+# container on the host daemon. `protobuf<7`: the generated *_pb2 modules use
+# the Bazel 6.x protobuf runtime (see
+# //lumecode/actgraph/runtime/v1/flow_server:tests/test_requirements.txt).
+docker
+protobuf<7

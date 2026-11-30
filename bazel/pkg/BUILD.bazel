@@ -1,0 +1,109 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("//bazel/pkg:tests/oci_naming_test.bzl", "oci_naming_test_suite")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_binary",
+    "lumesof_py_test",
+)
+
+string_flag(
+    name = "oci_publish_env",
+    build_setting_default = "dev",
+    values = [
+        "dev",
+        "prod",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "oci_publish_env_dev",
+    flag_values = {":oci_publish_env": "dev"},
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "oci_publish_env_prod",
+    flag_values = {":oci_publish_env": "prod"},
+    visibility = ["//visibility:public"],
+)
+
+# No built-in registry: this repository sets it in .bazelrc; a build without
+# one fails when it publishes or describes an image (resolve_oci_repository_prefix).
+string_flag(
+    name = "oci_dev_repo",
+    build_setting_default = "",
+    visibility = ["//visibility:public"],
+)
+
+# No built-in registry: this repository sets it in .bazelrc; a build without
+# one fails when it publishes or describes an image (resolve_oci_repository_prefix).
+string_flag(
+    name = "oci_prod_repo",
+    build_setting_default = "",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_binary(
+    name = "pkg_tool",
+    srcs = ["pkg_tool.py"],
+    main = "pkg_tool.py",
+    python_version = "PY3",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "pkg_tool_test",
+    srcs = ["tests/pkg_tool_test.py"],
+    data = [":pkg_tool"],
+    main = "tests/pkg_tool_test.py",
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+lumesof_py_binary(
+    name = "elf_closure",
+    srcs = ["elf_closure.py"],
+    main = "elf_closure.py",
+    python_version = "PY3",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_binary(
+    name = "oci_executor_tool",
+    srcs = ["oci_executor_tool.py"],
+    # The CI-slot label key; the generated script derives the slot at run time.
+    lumesof_deps = ["//lumecode/actgraph/runtime/v1/executor/local:ci_slot_label_lib"],
+    main = "oci_executor_tool.py",
+    python_version = "PY3",
+    visibility = ["//visibility:public"],
+)
+
+# The generated runner against the helper it mirrors: a stub DOCKER_BIN records
+# the argv, and the label must equal `ciSlotLabelArgs()` under the same
+# environment. No daemon.
+lumesof_py_test(
+    name = "oci_executor_tool_test",
+    srcs = ["tests/oci_executor_tool_test.py"],
+    data = [":oci_executor_tool"],
+    lumesof_deps = ["//lumecode/actgraph/runtime/v1/executor/local:ci_slot_label_lib"],
+    main = "tests/oci_executor_tool_test.py",
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+lumesof_py_binary(
+    name = "app_image_tool",
+    srcs = ["app_image_tool.py"],
+    main = "app_image_tool.py",
+    python_version = "PY3",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_binary(
+    name = "status_substitutor",
+    srcs = ["status_substitutor.py"],
+    main = "status_substitutor.py",
+    python_version = "PY3",
+    visibility = ["//visibility:public"],
+)
+
+oci_naming_test_suite(name = "oci_naming_test")

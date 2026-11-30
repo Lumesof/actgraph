@@ -1,0 +1,843 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel/python:rules.bzl", "lumesof_pip_install", "lumesof_py_binary", "lumesof_py_library", "lumesof_py_test", "lumesof_req_lock")
+
+package(default_visibility = ["//visibility:public"])
+
+# The fake-mode token environment alone (unified design §4.5). Standard library
+# and the token reader only: the render path imports it, and that path must
+# stay free of `cryptography`.
+lumesof_py_library(
+    name = "fake_authority_identity",
+    srcs = ["fake_authority_identity.py"],
+    lumesof_deps = ["//lumecode/iam/common:token_env"],
+)
+
+# `lumectl` acting as Cluster Manager in `fake` mode: the two authority keys,
+# the bootstrap token of identity design §6.2, the wrapping secret and the trust
+# material. Its own target rather than part of the builder library because it is
+# the one piece of the deploy path a test outside this package needs -- the
+# Security Controller's enrollment suite drives its token through the served
+# fake authority -- and because it imports `cryptography` at module scope, which
+# the builder library deliberately does not.
+lumesof_py_library(
+    name = "fake_authority_bootstrap",
+    srcs = ["fake_authority_bootstrap.py"],
+    lumesof_deps = [
+        ":fake_authority_identity",
+        "//lumecode/iam/common:jose_codec",
+        "//lumecode/iam/common:token_contract",
+        # The identity design §6.2 minting sequence is the token library's, and
+        # the deploy orchestrator imports it directly beside this module.
+        "//lumecode/iam/service_identity_tokens:bootstrap",
+    ],
+    requirements = ["fake_authority_bootstrap_requirements.txt"],
+)
+
+lumesof_py_library(
+    name = "cluster_manifest_builder_lib",
+    srcs = [
+        "apply_deployment_plan.py",
+        "builder.py",
+        "cluster_command_library.py",
+        "component.py",
+        "components.py",
+        "deploy_orchestration.py",
+        "deployment_plan_executor.py",
+        "errors.py",
+        "gcp_client_factory.py",
+        "gcp_compute_client.py",
+        "gcp_lifecycle_client.py",
+        "gke_cluster_request.py",
+        "gke_provisioner.py",
+        "image_pinning.py",
+        "kubeconfig_preflight.py",
+        "kubeconfig_provisioner.py",
+        "kubernetes_executor_provisioning.py",
+        "local_provisioner.py",
+        "local_state_recorder.py",
+        "materialize_cluster_manifests.py",
+        "materializer.py",
+        "models.py",
+        "namespace_posture.py",
+        "oci_registry.py",
+        "provider.py",
+        "providers.py",
+        "provisioner.py",
+        "release_images.py",
+        "resource_model.py",
+        "shape_adjustments.py",
+        "topology.py",
+    ],
+    # The CloudNativePG operator's vendored release manifest, rendered by the
+    # `cnpg-operator` plan step (CLUSTER_SHAPES_DESIGN.md section 3.4) and read
+    # through runfiles.
+    data = [":cnpg_operator_manifest"],
+    lumesof_deps = [
+        # The cluster shape loader and the built-in shapes, which a GKE create
+        # is built from (CLUSTER_SHAPES_DESIGN.md section 6.1). `gke_provisioner`
+        # imports it when it creates a cluster. `lumesof_deps` feeds no lock: a
+        # target that links this library needs `:cluster_shape_requirements.txt`
+        # (PyYAML, jsonschema), or a library carrying it, in its own lock when it
+        # loads a shape: every render and every lumectl create does
+        # (CLUSTER_SHAPES_DESIGN.md section 4.3). Importing the library needs
+        # neither; the loader imports them where it parses.
+        ":cluster_shape",
+        # The `fake`-mode deploy path's key, token and trust generation. The
+        # orchestrator imports it lazily, inside the `fake` branch, so a
+        # `lumectl` invocation that only parses a command line still does not
+        # need `cryptography`.
+        ":fake_authority_bootstrap",
+        # The fake-mode token environment, imported at module scope by the
+        # render path; no `cryptography`.
+        ":fake_authority_identity",
+        # `TokenEnv`, the Security Controller's token environment the deploy
+        # request carries and the renderer writes as its container env.
+        "//lumecode/iam/common:token_env",
+        # lumectl's local state database: `local_state_recorder` records each
+        # `lumectl` deploy's cluster and its `fake`-mode fixed capability token
+        # there for `lumectl jobs submit` to read. Pure standard library, so it
+        # adds nothing to this target's lock.
+        "//lumecode/actgraph/local_state",
+        "//lumecode/base/python/net:pylib",
+        # The Kubernetes operator executor's concrete values -- Pod labels, the
+        # operator ServiceAccount, the in-cluster OpNet Service names, and the
+        # cluster-controlled configuration keys. That module is their single
+        # home so the manifests this package renders and the objects the
+        # executor builds cannot disagree about what they select on.
+        "//lumecode/actgraph/runtime/v1/executor/kubernetes:kubernetes_identity_lib",
+        # `parseServicePrincipal`, so the deploy path rejects a malformed
+        # cluster default identity with the same parser Flow Server and the
+        # Security Controller verify tokens with. Pure stdlib; it adds nothing
+        # to any consumer's lock.
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    # PyYAML, for that manifest. Imported only when the step renders.
+    requirements = ["cluster_manifest_builder_requirements.txt"],
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+# CloudNativePG's upstream release manifest, checked in unchanged; bumped only
+# by a PR that replaces the file (see the README beside it).
+filegroup(
+    name = "cnpg_operator_manifest",
+    srcs = ["third_party_manifests/cnpg/cnpg-1.30.1.yaml"],
+)
+
+exports_files([
+    "cluster_manifest_builder_requirements.txt",
+    "cluster_shape_requirements.txt",
+])
+
+# The built-in cluster shapes and the v1 schema (CLUSTER_SHAPES_DESIGN.md §4.3).
+# `shapes/` has no BUILD of its own; the loader finds these through runfiles.
+filegroup(
+    name = "cluster_shape_files",
+    srcs = [
+        "shapes/cluster_shape.schema.json",
+        "shapes/small.yaml",
+        "shapes/standard.yaml",
+        "shapes/test.yaml",
+    ],
+)
+
+# The only reader of shape documents (§4.2): parse, validate, canonical form and
+# hash. Its own target so the loader's test needs only its own lock;
+# `cluster_manifest_builder_lib` depends on it, which carries the shapes into
+# lumectl and Cluster Manager.
+lumesof_py_library(
+    name = "cluster_shape",
+    srcs = [
+        "cluster_shape.py",
+        # Schema v1's typed scalars, references and quote-preserving YAML
+        # composer (CLUSTER_SHAPE_SCHEMA_DESIGN.md sections 5, 6 and 8).
+        "shape_types.py",
+    ],
+    data = [":cluster_shape_files"],
+    requirements = ["cluster_shape_requirements.txt"],
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+lumesof_req_lock(
+    name = "cluster_shape_test_requirements",
+    lockfile = "cluster_shape_test_requirements.lock",
+    requirements = [":cluster_shape"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "cluster_shape_test_site_packages",
+    lockfile = "cluster_shape_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "cluster_shape_test",
+    srcs = ["tests/cluster_shape_test.py"],
+    lumesof_deps = [":cluster_shape"],
+    main = "tests/cluster_shape_test.py",
+    pip_install = ":cluster_shape_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "shape_types_test",
+    srcs = ["tests/shape_types_test.py"],
+    lumesof_deps = [":cluster_shape"],
+    main = "tests/shape_types_test.py",
+    pip_install = ":cluster_shape_test_site_packages",
+)
+
+lumesof_req_lock(
+    name = "cluster_requirements",
+    lock_known_stale = {
+        "protobuf": "Lock pins protobuf==7.35.1, predating the protobuf<7 bound added with the protobuf-skew guard in #6425; the lock-refresh backlog regenerates it.",
+    },
+    lockfile = "cluster_requirements.lock",
+    requirements = [
+        ":requirements.txt",
+        # The protobuf major bound, in a leaf file this lock reads and no
+        # library does. See the file for why.
+        "protobuf_bound_requirements.txt",
+        # `cluster_manifest_builder_lib`'s own requirements (PyYAML, for the
+        # vendored CloudNativePG manifest): most targets on this lock render a
+        # cluster through that library.
+        ":cluster_manifest_builder_requirements.txt",
+        # The shape loader's (PyYAML, jsonschema): the GKE create tests on this
+        # lock build their request from a shape loaded through it.
+        ":cluster_shape_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "cluster_site_packages",
+    lockfile = "cluster_requirements.lock",
+    tags = ["manual"],
+)
+
+# Its own lock: every render now loads a cluster shape, so the test needs the
+# shape loader's PyYAML and jsonschema (CLUSTER_SHAPES_DESIGN.md section 4.3).
+lumesof_req_lock(
+    name = "cluster_builder_test_requirements",
+    lockfile = "tests/cluster_builder_test_requirements.lock",
+    requirements = [
+        ":cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "cluster_builder_test_site_packages",
+    lockfile = "tests/cluster_builder_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "cluster_builder_test",
+    srcs = ["tests/cluster_builder_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_builder_lib",
+    ],
+    main = "tests/cluster_builder_test.py",
+    pip_install = ":cluster_builder_test_site_packages",
+)
+
+# Its own lock: every render now loads a cluster shape, so the test needs the
+# shape loader's PyYAML and jsonschema (CLUSTER_SHAPES_DESIGN.md section 4.3).
+# PyYAML is also what the test reads the rendered manifests with.
+lumesof_req_lock(
+    name = "release_images_test_requirements",
+    lockfile = "tests/release_images_test_requirements.lock",
+    requirements = [
+        ":cluster_manifest_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "release_images_test_site_packages",
+    lockfile = "tests/release_images_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "release_images_test",
+    srcs = ["tests/release_images_test.py"],
+    # The repository file each release image's publish target generates: the
+    # name the image is really pushed to, pinned or derived. Comparing against
+    # it, not a re-derivation from the label, is what survives a package move.
+    data = [
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/config_query_server:config_query_server_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_sorter_operator_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/operator:even_odd_sync_verifier_operator_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet/sidecar:braft_opnet_sidecar_oci_publish.repository_file",
+        "//lumecode/actgraph/security_controller:security_controller_oci_publish.repository_file",
+        "//lumecode/crdb/schemas/flow:flow_migration_runner_oci_publish.repository_file",
+        "//lumecode/crdb/schemas/security_controller:security_controller_migration_runner_oci_publish.repository_file",
+        "//lumecode/iam/service_identity_manager/fake_authority:fake_authority_oci_publish.repository_file",
+    ],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/release_images_test.py",
+    pip_install = ":release_images_test_site_packages",
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+# `cluster-api`, the managed cluster API gateway, rendered into a whole cluster
+# on every provider.
+# PyYAML: an `ha` render includes the vendored CloudNativePG manifest.
+lumesof_req_lock(
+    name = "cluster_api_gateway_component_test_requirements",
+    lockfile = "tests/cluster_api_gateway_component_test_requirements.lock",
+    requirements = [":cluster_manifest_builder_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "cluster_api_gateway_component_test_site_packages",
+    lockfile = "tests/cluster_api_gateway_component_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "cluster_api_gateway_component_test",
+    srcs = ["tests/cluster_api_gateway_component_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+        "//lumecode/iam/common:token_env_fixture",
+    ],
+    main = "tests/cluster_api_gateway_component_test.py",
+    pip_install = ":cluster_api_gateway_component_test_site_packages",
+)
+
+# Only the gateway reaches outside the cluster: every rendered Service's
+# exposure, every published address, and the control namespace's NetworkPolicy
+# graph evaluated over the rendered workloads' own labels (boundary design §13).
+# PyYAML: an `ha` render includes the vendored CloudNativePG manifest.
+lumesof_req_lock(
+    name = "internal_only_exposure_test_requirements",
+    lockfile = "tests/internal_only_exposure_test_requirements.lock",
+    requirements = [":cluster_manifest_builder_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "internal_only_exposure_test_site_packages",
+    lockfile = "tests/internal_only_exposure_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "internal_only_exposure_test",
+    srcs = ["tests/internal_only_exposure_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+        "//lumecode/iam/common:token_env_fixture",
+    ],
+    main = "tests/internal_only_exposure_test.py",
+    pip_install = ":internal_only_exposure_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "image_pinning_test",
+    srcs = ["tests/image_pinning_test.py"],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/image_pinning_test.py",
+)
+
+# The release-mode selection matrix, the release-mode render, and one
+# release-mode deploy through the real orchestrator and materializer.
+lumesof_py_test(
+    name = "release_mode_test",
+    srcs = ["tests/release_mode_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+        "//lumecode/iam/common:token_env_fixture",
+    ],
+    main = "tests/release_mode_test.py",
+    # `cryptography`, for the real trust material the deploy validates.
+    pip_install = ":cluster_site_packages",
+)
+
+lumesof_py_test(
+    name = "provider_policy_test",
+    srcs = ["tests/provider_policy_test.py"],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/provider_policy_test.py",
+)
+
+# Its own lock: every render now loads a cluster shape, so the test needs the
+# shape loader's PyYAML and jsonschema (CLUSTER_SHAPES_DESIGN.md section 4.3).
+lumesof_req_lock(
+    name = "foundational_components_test_requirements",
+    lockfile = "tests/foundational_components_test_requirements.lock",
+    requirements = [
+        ":cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "foundational_components_test_site_packages",
+    lockfile = "tests/foundational_components_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "foundational_components_test",
+    srcs = ["tests/foundational_components_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+        "//lumecode/actgraph/runtime/v1/config_query_server:snapshot_builder_lib",
+    ],
+    main = "tests/foundational_components_test.py",
+    pip_install = ":foundational_components_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "security_controller_interface_test",
+    srcs = ["tests/security_controller_interface_test.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env",
+        ":cluster_manifest_builder_lib",
+        "//lumecode/actgraph/security_controller:security_controller_main_lib",
+        # The SDK's and lumectl's default control namespaces, compared with
+        # every provider's in `test_everyDefaultNamespaceIsTheSdksControlNamespace`.
+        "//lumecode/actgraph/lumectl:lumectl_lib",
+        "//lumecode/actgraph/runtime/v1/identity:credentials",
+    ],
+    main = "tests/security_controller_interface_test.py",
+    # The Security Controller's own site packages: this test imports the binary
+    # module, which imports SQLAlchemy and the SIM API client.
+    pip_install = "//lumecode/actgraph/security_controller:site_packages",
+)
+
+lumesof_py_test(
+    name = "fake_identity_authority_interface_test",
+    srcs = ["tests/fake_identity_authority_interface_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+        "//lumecode/iam/service_identity_manager/fake_authority:fake_authority_main_lib",
+    ],
+    main = "tests/fake_identity_authority_interface_test.py",
+    # The fake authority's own site packages: this test imports the binary
+    # module, which imports uvicorn, FastAPI and `cryptography`.
+    pip_install = "//lumecode/iam/service_identity_manager/fake_authority:site_packages",
+)
+
+lumesof_py_test(
+    name = "runtime_service_components_test",
+    srcs = ["tests/runtime_service_components_test.py"],
+    # The repository file each BAZEL_PUBLISH_TARGETS entry generates, so the
+    # manifest is checked against the name the deploy really pushes to.
+    data = [
+        "//lumecode/actgraph/runtime/v1/cluster_api:cluster_api_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/config_query_server:config_query_server_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/executor:executor_control_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/flow_server:flow_server_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/opnet:opnet_server_substrate_oci_publish.repository_file",
+        "//lumecode/actgraph/runtime/v1/opnet/braft_opnet:braft_substrate_main_oci_publish.repository_file",
+        "//lumecode/crdb/schemas/flow:flow_migration_runner_oci_publish.repository_file",
+        "//lumecode/crdb/schemas/security_controller:security_controller_migration_runner_oci_publish.repository_file",
+    ],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":cluster_manifest_builder_lib",
+        # The identity-namespace assertions here are about the posture the
+        # Security Controller asks this package to render, so the account name
+        # it passes is imported from `workload/admission.py` rather than
+        # restated -- the same reason `security_controller_interface_test`
+        # imports it. The dependency is one-way: `workload_lib` already depends
+        # on `cluster_manifest_builder_lib`, not the reverse.
+        "//lumecode/actgraph/security_controller:workload_lib",
+    ],
+    main = "tests/runtime_service_components_test.py",
+    # The Security Controller's site packages, for the same reason the contract
+    # test uses them: `admission` reaches SQLAlchemy and cryptography. They
+    # carry PyYAML too, which is what this suite reads manifests with.
+    pip_install = "//lumecode/actgraph/security_controller:site_packages",
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+# PyYAML: an `ha` render parses the vendored CloudNativePG manifest.
+lumesof_req_lock(
+    name = "materialize_cluster_manifests_bin_requirements",
+    lockfile = "materialize_cluster_manifests_bin_requirements.lock",
+    requirements = [":cluster_manifest_builder_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "materialize_cluster_manifests_bin_site_packages",
+    lockfile = "materialize_cluster_manifests_bin_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_binary(
+    name = "materialize_cluster_manifests_bin",
+    srcs = ["materialize_cluster_manifests_main.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "materialize_cluster_manifests_main.py",
+    pip_install = ":materialize_cluster_manifests_bin_site_packages",
+)
+
+lumesof_py_binary(
+    name = "apply_deployment_plan_bin",
+    srcs = ["apply_deployment_plan_main.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "apply_deployment_plan_main.py",
+)
+
+# Its own lock: the request builders load the built-in shapes, so the test
+# needs the shape loader's PyYAML and jsonschema.
+lumesof_req_lock(
+    name = "cluster_command_library_test_requirements",
+    lockfile = "tests/cluster_command_library_test_requirements.lock",
+    requirements = [
+        ":cluster_manifest_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "cluster_command_library_test_site_packages",
+    lockfile = "tests/cluster_command_library_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "cluster_command_library_test",
+    srcs = ["tests/cluster_command_library_test.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "tests/cluster_command_library_test.py",
+    pip_install = ":cluster_command_library_test_site_packages",
+)
+
+# Its own lock: every render now loads a cluster shape, so the test needs the
+# shape loader's PyYAML and jsonschema (CLUSTER_SHAPES_DESIGN.md section 4.3).
+lumesof_req_lock(
+    name = "materialize_cluster_manifests_main_test_requirements",
+    lockfile = "tests/materialize_cluster_manifests_main_test_requirements.lock",
+    requirements = [
+        ":cluster_manifest_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "materialize_cluster_manifests_main_test_site_packages",
+    lockfile = "tests/materialize_cluster_manifests_main_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "materialize_cluster_manifests_main_test",
+    srcs = [
+        "materialize_cluster_manifests_main.py",
+        "tests/materialize_cluster_manifests_main_test.py",
+    ],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "tests/materialize_cluster_manifests_main_test.py",
+    pip_install = ":materialize_cluster_manifests_main_test_site_packages",
+)
+
+# The `cnpg-operator` plan step end to end (CLUSTER_SHAPES_DESIGN.md section
+# 3.4): rendered plans on every provider, the vendored manifest read back from
+# the render, and the executor's argv for the rendered plan.
+lumesof_req_lock(
+    name = "cnpg_operator_component_test_requirements",
+    lockfile = "tests/cnpg_operator_component_test_requirements.lock",
+    requirements = [":cluster_manifest_builder_lib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "cnpg_operator_component_test_site_packages",
+    lockfile = "tests/cnpg_operator_component_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "cnpg_operator_component_test",
+    srcs = ["tests/cnpg_operator_component_test.py"],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/cnpg_operator_component_test.py",
+    pip_install = ":cnpg_operator_component_test_site_packages",
+    std_deps = ["@rules_python//python/runfiles"],
+)
+
+lumesof_py_test(
+    name = "deployment_plan_executor_test",
+    srcs = ["tests/deployment_plan_executor_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "tests/deployment_plan_executor_test.py",
+)
+
+lumesof_py_test(
+    name = "apply_deployment_plan_main_test",
+    srcs = [
+        "apply_deployment_plan_main.py",
+        "tests/apply_deployment_plan_main_test.py",
+    ],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "tests/apply_deployment_plan_main_test.py",
+)
+
+lumesof_py_test(
+    name = "cluster_orchestration_models_test",
+    srcs = ["tests/cluster_orchestration_models_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+        # Its restated gateway Service and port, pinned to `components.py`.
+        "//lumecode/test_apps/smoke_test:cluster_api_access",
+    ],
+    main = "tests/cluster_orchestration_models_test.py",
+)
+
+# The deploy's kubectl sequence pinned, and the re-entrant pieces Cluster
+# Manager's deploy steps run (design section 11.3): the real orchestrator against
+# a recording runner, nothing outside the process. Not manual, so CI runs it.
+lumesof_py_test(
+    name = "deploy_orchestration_pieces_test",
+    srcs = ["tests/deploy_orchestration_pieces_test.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":cluster_manifest_builder_lib",
+        "//lumecode/actgraph/local_state",
+        "//lumecode/iam/service_identity_tokens:bootstrap",
+    ],
+    main = "tests/deploy_orchestration_pieces_test.py",
+    # The fake authority's key generation and the read-back root key use
+    # `cryptography`, which this package's own lock carries.
+    pip_install = ":cluster_site_packages",
+)
+
+# The default-sweep guard for the per-deploy revision: two real
+# `DeployOrchestrator.deploy` runs against a recording command runner and the
+# real materializer. Not manual, unlike `deploy_orchestration_test`, so deleting
+# the revision generation fails `bazel test //lumecode/actgraph/cluster/...`.
+lumesof_py_test(
+    name = "deploy_revision_test",
+    srcs = ["tests/deploy_revision_test.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env_fixture",
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "tests/deploy_revision_test.py",
+    # `cryptography`, for the real trust material the deploy validates.
+    pip_install = ":cluster_site_packages",
+)
+
+# The default-sweep guard for the identity-authority knob's CTS URL rule: the
+# refusals before any command, and the URL reaching the Security Controller's
+# argv beside an anchors-only trust ConfigMap, in both modes. Not manual, unlike
+# `deploy_orchestration_test`, so moving `resolveCtsBaseUrl` below the first
+# kubectl call fails `bazel test //lumecode/actgraph/cluster/...`.
+lumesof_py_test(
+    name = "deploy_authority_knob_test",
+    srcs = ["tests/deploy_authority_knob_test.py"],
+    lumesof_deps = [
+        "//lumecode/iam/common:token_env",
+        ":cluster_manifest_builder_lib",
+        "//lumecode/actgraph/local_state",
+    ],
+    main = "tests/deploy_authority_knob_test.py",
+    # `cryptography`, for the real trust material the deploy validates and the
+    # `fake`-mode pre-step generates.
+    pip_install = ":cluster_site_packages",
+)
+
+sh_test(
+    name = "deploy_cluster_wrapper_test",
+    srcs = ["tests/deploy_cluster_wrapper_test.sh"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/demo:deploy_cluster.sh",
+    ],
+)
+
+# Its own lock: the node sizing loads a cluster shape and the vendored
+# CloudNativePG manifest, and the test renders a local deploy, so it needs the
+# shape loader's PyYAML and jsonschema (CLUSTER_SHAPES_DESIGN.md section 4.3).
+lumesof_req_lock(
+    name = "local_provisioner_test_requirements",
+    lockfile = "tests/local_provisioner_test_requirements.lock",
+    requirements = [
+        ":cluster_manifest_builder_lib",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "local_provisioner_test_site_packages",
+    lockfile = "tests/local_provisioner_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "local_provisioner_test",
+    srcs = ["tests/local_provisioner_test.py"],
+    data = ["//lumecode/actgraph/runtime/v1/demo:run_cluster_smoke_tests.sh"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "tests/local_provisioner_test.py",
+    pip_install = ":local_provisioner_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "kubeconfig_preflight_test",
+    srcs = ["tests/kubeconfig_preflight_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "tests/kubeconfig_preflight_test.py",
+)
+
+lumesof_py_test(
+    name = "kubeconfig_provisioner_test",
+    srcs = ["tests/kubeconfig_provisioner_test.py"],
+    lumesof_deps = [
+        ":cluster_manifest_builder_lib",
+    ],
+    main = "tests/kubeconfig_provisioner_test.py",
+)
+
+# The GKE create request for each built-in shape (CLUSTER_SHAPES_DESIGN.md
+# sections 6.1, 6.2, 6.5): the real loader over the shapes in runfiles and the
+# real `container_v1` messages.
+lumesof_py_test(
+    name = "gke_cluster_request_test",
+    srcs = ["tests/gke_cluster_request_test.py"],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/gke_cluster_request_test.py",
+    pip_install = ":cluster_site_packages",
+)
+
+# Its own lock, not `:cluster_site_packages`, so a bump of the shared cluster
+# lock for another test does not change what this one runs against.
+lumesof_req_lock(
+    name = "gke_provisioner_test_requirements",
+    lockfile = "tests/gke_provisioner_test_requirements.lock",
+    requirements = [
+        ":requirements.txt",
+        # The protobuf major bound. See the file for why.
+        "protobuf_bound_requirements.txt",
+        # PyYAML, for the vendored CloudNativePG manifest the library renders.
+        ":cluster_manifest_builder_requirements.txt",
+        # The shape loader's (PyYAML, jsonschema): the GKE create tests build
+        # their request from a shape loaded through it.
+        ":cluster_shape_requirements.txt",
+    ],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "gke_provisioner_test_site_packages",
+    lockfile = "tests/gke_provisioner_test_requirements.lock",
+    tags = ["manual"],
+)
+
+lumesof_py_test(
+    name = "gke_provisioner_test",
+    srcs = ["tests/gke_provisioner_test.py"],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/gke_provisioner_test.py",
+    # The real `GkeLifecycleClient` and `container_v1` requests, and the shape
+    # loader's PyYAML and jsonschema.
+    pip_install = ":gke_provisioner_test_site_packages",
+)
+
+lumesof_py_test(
+    name = "gcp_client_factory_test",
+    srcs = ["tests/gcp_client_factory_test.py"],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/gcp_client_factory_test.py",
+    pip_install = ":cluster_site_packages",
+)
+
+lumesof_py_test(
+    name = "gcp_lifecycle_client_test",
+    srcs = ["tests/gcp_lifecycle_client_test.py"],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/gcp_lifecycle_client_test.py",
+    pip_install = ":cluster_site_packages",
+)
+
+lumesof_py_test(
+    name = "gcp_compute_client_test",
+    srcs = ["tests/gcp_compute_client_test.py"],
+    lumesof_deps = [":cluster_manifest_builder_lib"],
+    main = "tests/gcp_compute_client_test.py",
+    pip_install = ":cluster_site_packages",
+)
+
+sh_test(
+    name = "manage_local_cluster_wrapper_test",
+    srcs = ["tests/manage_local_cluster_wrapper_test.sh"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/demo:manage_local_cluster.sh",
+    ],
+)
+
+sh_test(
+    name = "manage_gke_cluster_wrapper_test",
+    srcs = ["tests/manage_gke_cluster_wrapper_test.sh"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/demo:manage_gke_cluster.sh",
+    ],
+)
+
+sh_test(
+    name = "validate_local_cluster_flow_wrapper_test",
+    srcs = ["tests/validate_local_cluster_flow_wrapper_test.sh"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/demo:cluster_api_port_forward.sh",
+        "//lumecode/actgraph/runtime/v1/demo:validate_local_cluster_flow.sh",
+    ],
+)
+
+sh_test(
+    name = "run_cluster_smoke_tests_wrapper_test",
+    srcs = ["tests/run_cluster_smoke_tests_wrapper_test.sh"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/demo:cluster_api_port_forward.sh",
+        "//lumecode/actgraph/runtime/v1/demo:run_cluster_smoke_tests.sh",
+    ],
+)
+
+sh_test(
+    name = "run_cluster_reliability_test_wrapper_test",
+    srcs = ["tests/run_cluster_reliability_test_wrapper_test.sh"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/demo:cluster_api_port_forward.sh",
+        "//lumecode/actgraph/runtime/v1/demo:run_cluster_smoke_tests.sh",
+    ],
+)
+
+sh_test(
+    name = "smoke_test_wrapper_test",
+    srcs = ["tests/smoke_test_wrapper_test.sh"],
+    data = [
+        "//lumecode/actgraph/runtime/v1/demo:smoke_test.sh",
+        "//lumecode/test_apps/smoke_test/even_odd:launch_test.sh",
+    ],
+)

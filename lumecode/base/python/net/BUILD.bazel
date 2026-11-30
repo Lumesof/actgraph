@@ -1,0 +1,115 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_library",
+    "lumesof_py_test",
+    "lumesof_req_lock",
+)
+
+lumesof_py_library(
+    name = "pylib",
+    srcs = glob(["*.py"]),
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "async_retry",
+    srcs = [
+        "async_retry.py",
+        "retry_models.py",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "cors",
+    srcs = ["cors.py"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "async_admission",
+    srcs = [
+        "async_admission.py",
+        "retry_models.py",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_req_lock(
+    name = "requirements",
+    lockfile = "requirements.lock",
+    requirements = [":pylib"],
+    tags = ["manual"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = ":requirements.lock",  # Do not depend on the requirements_lock
+    # rule. Run that rule manually, and check
+    # the generated lock file into the repo
+    # to keep things hermetic.
+    tags = ["manual"],
+)
+
+# ---- Tests ----
+lumesof_py_test(
+    name = "restutil_test",
+    srcs = [
+        "tests/restutil_test.py",
+    ],
+    lumesof_deps = [
+        ":pylib",
+    ],
+    main = "tests/restutil_test.py",
+    pip_install = ":site_packages",
+    python_version = "PY3",  # All Lumesof code MUST use PY3
+)
+
+lumesof_py_test(
+    name = "target_parser_test",
+    srcs = [
+        "tests/target_parser_test.py",
+    ],
+    lumesof_deps = [
+        ":pylib",
+    ],
+    main = "tests/target_parser_test.py",
+    pip_install = ":site_packages",
+    python_version = "PY3",  # All Lumesof code MUST use PY3
+)
+
+lumesof_py_test(
+    name = "retry_until_ready_test",
+    srcs = [
+        "tests/retry_until_ready_test.py",
+    ],
+    lumesof_deps = [
+        ":pylib",
+    ],
+    main = "tests/retry_until_ready_test.py",
+    pip_install = ":site_packages",
+    python_version = "PY3",  # All Lumesof code MUST use PY3
+)
+
+lumesof_py_test(
+    name = "async_retry_test",
+    srcs = ["tests/async_retry_test.py"],
+    lumesof_deps = [":async_retry"],
+    main = "tests/async_retry_test.py",
+)
+
+lumesof_py_test(
+    name = "cors_test",
+    srcs = ["tests/cors_test.py"],
+    lumesof_deps = [":cors"],
+    main = "tests/cors_test.py",
+)
+
+lumesof_py_test(
+    name = "async_admission_test",
+    srcs = ["tests/async_admission_test.py"],
+    lumesof_deps = [":async_admission"],
+    main = "tests/async_admission_test.py",
+)

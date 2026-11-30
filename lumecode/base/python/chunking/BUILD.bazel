@@ -1,0 +1,25 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+# Monorepo-only by decision, not by oversight. This is an ordinary
+# `lumesof_py_library` and is free to import `lumecode.*`, because no consumer
+# outside the monorepo is known. Making it externalizable means no `lumecode.*`
+# imports, a public surface under `lumesof.pylib`, and wheel-backed requirements --
+# see //docs/contributing/EXTERNALIZABLE_TARGETS.md. That migration gets more
+# expensive the more callers exist, so it is worth revisiting the first time one
+# turns up rather than the tenth.
+lumesof_py_library(
+    name = "chunker",
+    srcs = ["chunker.py"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_test(
+    name = "chunker_test",
+    srcs = ["tests/chunker_test.py"],
+    main = "tests/chunker_test.py",
+    lumesof_deps = [":chunker"],
+)

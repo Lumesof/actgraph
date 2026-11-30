@@ -1,0 +1,5 @@
+# Test-only: the equality proofs in tests/async_google_auth_test.py drive
+# google-auth's own request paths, and its impersonated sign_bytes path goes
+# through google.auth.transport.requests. The library itself needs neither.
+google-auth
+requests

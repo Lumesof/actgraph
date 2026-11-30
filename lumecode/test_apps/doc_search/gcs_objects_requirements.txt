@@ -1,0 +1,5 @@
+# `gcs_objects`: the GCS JSON API over httpx, authorized with a google-auth
+# credential refreshed through google-auth's `requests` transport.
+google-auth
+httpx
+requests

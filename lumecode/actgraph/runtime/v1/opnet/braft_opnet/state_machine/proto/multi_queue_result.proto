@@ -1,0 +1,134 @@
+syntax = "proto3";
+
+// Wire identity, not a path: keeps the retired lumecode.lumeflow spelling under lumecode/actgraph (docs/REPOSITORY_STRUCTURE.md §4).
+package lumecode.lumeflow.runtime.v1.opnet.braft_opnet.state_machine;
+
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/multi_queue_common.proto";
+import "lumecode/actgraph/runtime/v1/opnet/braft_opnet/state_machine/proto/queue_common.proto";
+
+message MultiQueueGatheredSubportMessage {
+  string subport_name = 1;
+  QueueMessage message = 2;
+}
+
+message MultiQueueGatherDelivery {
+  string gather_message_id = 1;
+  QueueMessage master_message_context = 2;
+  repeated MultiQueueGatheredSubportMessage subport_messages = 3;
+}
+
+message MultiQueueImpactedQueue {
+  MultiQueueQueueKey queue_key = 1;
+  MultiQueueQueueStats queue_stats = 2;
+  bool queue_deleted = 3;
+}
+
+message MultiQueueMergedDequeuedMessage {
+  string connection_id = 1;
+  QueueMessage message = 2;
+}
+
+message MultiQueueScattererQueueBinding {
+  string subport_name = 1;
+  MultiQueueQueueKey queue_key = 2;
+}
+
+// Promise state design §5 and §7: the result of a Promise command or read.
+message MultiQueuePromiseResult {
+  string root_id = 1;
+  bool replayed = 2;
+  bool obsolete = 3;
+  bool accepted = 4;
+  // Removed with expansion (Promise state design §5).
+  reserved 5, 6, 12;
+  MultiQueuePromiseNodeState node_state = 7;
+  uint32 delivery_epoch = 8;
+  bool cancelled = 9;
+  bool ready = 10;
+  MultiQueuePromiseOutcome outcome = 11;
+  uint64 reclaimed_root_count = 13;
+  // Set by CreatePromise on a new or replayed root that has a deadline: the
+  // root's stored deadline, never the replayed request's (Promise state
+  // design §5).
+  optional int64 deadline_unix_micros = 14;
+}
+
+// Multi-queue design §11.1: the result of a mutation fence command that
+// succeeded. `replayed` is true when the command changed nothing: a SET of the
+// fence already set, or a CLEAR of the last cleared pair.
+message MultiQueueMutationFenceResult {
+  bool replayed = 1;
+}
+
+// Declared KV stores: one key of a KV, as a list returns it.
+message MultiQueueKvEntry {
+  string key = 1;
+  bytes value = 2;
+  uint64 version = 3;
+}
+
+// Declared KV stores: the result of a KV write or read. The outcome is
+// MultiQueueResult.code: OK; ALREADY_EXISTS when kv_create_if_absent finds the
+// key; FAILED_PRECONDITION when the expected version of kv_compare_and_set or
+// kv_delete is not the key's current version, or the key is absent.
+message MultiQueueKvResult {
+  // A successful create or compare-and-set: the new version, the Raft log
+  // index of the entry. A get of a present key: its version.
+  uint64 version = 1;
+  // A get of a present key: its value.
+  bytes value = 2;
+  // A get, and a refused write: whether the key is present.
+  bool found = 3;
+  // A refused write: the key's current version, 0 when it is absent.
+  uint64 current_version = 4;
+  // A list: the page, in key order.
+  repeated MultiQueueKvEntry entries = 5;
+  // A list: the token of the next page, empty on the last page.
+  string next_page_token = 6;
+}
+
+message MultiQueueResult {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    OK = 1;
+    INVALID_ARGUMENT = 2;
+    NOT_FOUND = 3;
+    ALREADY_EXISTS = 4;
+    FAILED_PRECONDITION = 5;
+    INTERNAL = 6;
+    DEADLINE_EXCEEDED = 7;
+    RESOURCE_EXHAUSTED = 8;
+    // Multi-queue design §12 item 6: the mutation fence rejected the entry;
+    // the message starts with "MUTATION_FENCED:". Retry after resume.
+    UNAVAILABLE = 9;
+  }
+
+  Code code = 1;
+  string message = 2;
+
+  QueueMessage dequeued_message = 3;
+  bool queue_empty = 4;
+  MultiQueueQueueStats queue_stats = 5;
+  uint64 expired_nack_count = 6;
+  MultiQueueGatherDelivery gather_delivery = 7;
+  MultiQueueScatterGatherValidationCode validation_code = 8;
+  repeated MultiQueueImpactedQueue impacted_queues = 9;
+  repeated MultiQueueMergedDequeuedMessage merged_dequeued_messages = 10;
+  repeated MultiQueueScattererQueueBinding scatterer_queue_bindings = 11;
+  MultiQueuePromiseResult promise = 12;
+  // Every Promise root whose nodes changed state in this entry, or whose
+  // reads changed because its namespace lost a node or was deleted, sorted.
+  // The leader wakes the AwaitFuture waiters of each after apply (Promise
+  // state design §7).
+  repeated string changed_promise_root_ids = 13;
+  // Removed with thread heads (multi-queue design §8 item 7).
+  reserved 14, 15;
+  // Set on a mutation fence command that succeeded (multi-queue design §11.1).
+  MultiQueueMutationFenceResult mutation_fence = 16;
+  // Set on a KV write, and on the answer of a KV get or list (declared KV
+  // stores).
+  MultiQueueKvResult kv = 17;
+  // Set on `lease_grace`: how many pending deliveries had their auto-nack
+  // time moved later.
+  uint64 lease_grace_count = 18;
+}

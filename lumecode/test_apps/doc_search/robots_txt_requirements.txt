@@ -1,0 +1,2 @@
+# frontier's robots.txt fetches.
+httpx

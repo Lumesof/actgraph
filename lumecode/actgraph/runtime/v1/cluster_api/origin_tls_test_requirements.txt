@@ -1,0 +1,5 @@
+# Test-only: `origin_tls_test` drives the origin listener with httpx and
+# generates its test CAs and certificates with `cryptography`. Neither reaches
+# the binary.
+httpx
+cryptography

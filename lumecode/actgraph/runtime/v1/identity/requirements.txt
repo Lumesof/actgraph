@@ -1,0 +1,5 @@
+# `connection_credentials`: google-auth's identity-pool credential, and its
+# `requests` transport, which the assertion fetch and the exchange use.
+# 2.29 is the first release with `identity_pool.SubjectTokenSupplier`.
+google-auth>=2.29
+requests

@@ -1,0 +1,52 @@
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_py_library",
+)
+
+lumesof_py_library(
+    name = "enums",
+    srcs = ["enums.py"],
+    visibility = ["//visibility:public"],
+)
+
+# The test lock: several of these tests link `sim_test_support`, which carries
+# User Manager's token issuer.
+_CORE_TEST_SITE_PACKAGES = "//lumecode/iam/service_identity_manager:service_identity_manager_test_site_packages"
+
+_DB_TEST_DEPS = [
+    ":errors",
+    "//lumecode/crdb/schemas/service_identity_manager:inmemory_db",
+    "//lumecode/iam/service_identity_manager:sim_test_support",
+    "//lumecode/iam/service_identity_manager/storage:clusters_repo",
+    "//lumecode/iam/service_identity_manager/storage:connection_identities_repo",
+    "//lumecode/iam/service_identity_manager/storage:database_time",
+    "//lumecode/iam/service_identity_manager/storage:workload_identities_repo",
+]
+
+# PR 12: the §8 state machine over the real repositories, the real issuer
+# (root key in the in-memory Secret Manager), real certificates and tokens from
+# the library, and the in-memory database.
+_ISSUANCE_TEST_DEPS = _DB_TEST_DEPS + [
+    ":certification",
+    ":clusters",
+    ":csr",
+    ":enrollment",
+    ":enums",
+    ":issuance",
+    ":service_token_principal",
+    "//lumecode/iam/authz:contract",
+    "//lumecode/iam/authz:same_organization",
+    "//lumecode/iam/common:token_contract",
+    "//lumecode/iam/service_identity_manager/keys:issuer",
+    "//lumecode/iam/service_identity_manager/keys:runtime",
+    "//lumecode/iam/service_identity_manager/keys:signing_key_provider",
+    "//lumecode/iam/service_identity_manager/storage:cluster_infrastructure_identities_repo",
+    "//lumecode/iam/service_identity_manager/storage:enrollments_repo",
+    "//lumecode/iam/service_identity_manager/storage:idempotency_keys_repo",
+    "//lumecode/iam/service_identity_manager/storage:issued_certificates_repo",
+    "//lumecode/iam/service_identity_tokens:anchors",
+    "//lumecode/iam/service_identity_tokens:bootstrap",
+    "//lumecode/iam/service_identity_tokens:contract",
+    "//lumecode/iam/service_identity_tokens:delegation",
+    "//lumecode/iam/service_identity_tokens:verifier",
+]

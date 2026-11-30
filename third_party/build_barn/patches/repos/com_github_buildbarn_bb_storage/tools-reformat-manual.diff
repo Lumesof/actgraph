@@ -1,0 +1,12 @@
+diff --git a/tools/BUILD.bazel b/tools/BUILD.bazel
+index 61bd924..85b8313 100644
+--- a/tools/BUILD.bazel
++++ b/tools/BUILD.bazel
+@@ -27,6 +27,7 @@ sh_binary(
+         "@platforms//os:windows": ["@platforms//:incompatible"],
+         "//conditions:default": [],
+     }),
++    tags = ["manual"],
+     deps = [
+         "@rules_shell//shell/runfiles",
+     ],

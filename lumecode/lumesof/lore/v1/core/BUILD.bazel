@@ -1,0 +1,13 @@
+load("//bazel/python:rules.bzl", "lumesof_py_library")
+
+lumesof_py_library(
+    name = "job_artifacts",
+    srcs = ["job_artifacts.py"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "operator_port_labels",
+    srcs = ["operator_port_labels.py"],
+    visibility = ["//visibility:public"],
+)

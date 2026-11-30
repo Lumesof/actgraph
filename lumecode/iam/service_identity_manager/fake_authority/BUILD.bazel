@@ -1,0 +1,100 @@
+load("//bazel/pkg:rules.bzl", "lumesof_oci_image", "lumesof_oci_image_publish")
+load(
+    "//bazel/python:rules.bzl",
+    "lumesof_pip_install",
+    "lumesof_py_binary",
+    "lumesof_py_library",
+    "lumesof_py_test",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+lumesof_py_library(
+    name = "server",
+    srcs = ["server.py"],
+    lumesof_deps = [
+        "//lumecode/iam/http_token_transport:basic_token",
+        # The client is imported for its route constants and conflict codes,
+        # not to call anything: the status mapping this server implements is
+        # the inverse of the one that module defines, and importing the paths
+        # is what keeps the two from drifting apart silently.
+        "//lumecode/iam/common:token_env",
+        "//lumecode/iam/service_identity_manager/api:client",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/service_identity_manager/api:fake",
+    ],
+    requirements = ["requirements.txt"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_library(
+    name = "fake_authority_main_lib",
+    srcs = ["fake_authority_main.py"],
+    lumesof_deps = [
+        ":server",
+        "//lumecode/base/python/net:pylib",
+        "//lumecode/iam/common:token_env",
+        "//lumecode/iam/service_identity_tokens:contract",
+    ],
+    requirements = ["requirements.txt"],
+    # Public so the cluster framework's interface test can parse the argv it
+    # renders with this binary's own parser. Nothing else outside this package
+    # depends on it.
+    visibility = ["//visibility:public"],
+)
+
+lumesof_pip_install(
+    name = "site_packages",
+    lockfile = "fake_authority_requirements.lock",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+lumesof_py_binary(
+    name = "fake_authority",
+    srcs = ["fake_authority_main.py"],
+    lumesof_deps = [":fake_authority_main_lib"],
+    main = "fake_authority_main.py",
+    pip_install = ":site_packages",
+    visibility = ["//visibility:public"],
+)
+
+lumesof_oci_image(
+    name = "fake_authority_oci_image",
+    binary = ":fake_authority",
+)
+
+lumesof_oci_image_publish(
+    name = "fake_authority_oci_publish",
+    image = ":fake_authority_oci_image",
+)
+
+lumesof_py_test(
+    name = "fake_authority_test",
+    srcs = ["tests/fake_authority_test.py"],
+    lumesof_deps = [
+        ":fake_authority_main_lib",
+        ":server",
+        "//lumecode/iam/service_identity_manager/api:authority_scenarios",
+        "//lumecode/iam/service_identity_manager/api:client",
+        "//lumecode/iam/service_identity_manager/api:contract",
+        "//lumecode/iam/common:token_env_fixture",
+        "//lumecode/iam/service_identity_manager/api:identity_audience_fixture",
+    ],
+    main = "tests/fake_authority_test.py",
+    pip_install = ":site_packages",
+)
+
+lumesof_py_test(
+    name = "fake_authority_main_test",
+    srcs = [
+        "fake_authority_main.py",
+        "tests/fake_authority_main_test.py",
+    ],
+    lumesof_deps = [
+        ":fake_authority_main_lib",
+        "//lumecode/iam/common:token_env",
+    ],
+    main = "tests/fake_authority_main_test.py",
+    pip_install = ":site_packages",
+)
